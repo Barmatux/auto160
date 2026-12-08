@@ -154,9 +154,8 @@ export function renderForm(data, { tab = "contract" } = {}) {
   const assignment = by
     ? [
         vehicleAssignmentFields(data),
-        field("Пробег до, тыс. км", "mileageMax", data, { placeholder: "150" }),
-        field("Топливо", "fuel", data, { placeholder: "бензин" }),
-        field("Объём двигателя", "engineVolume", data, { placeholder: "1.6" }),
+        field("Пробег не более", "mileageMax", data, { placeholder: "150000", hint: "В километрах. Число меньше 1000 считается тысячами." }),
+        field("Двигатель", "engineSpec", data, { placeholder: "1.2 бензин, 1.5 дизель" }),
         field("КПП", "transmission", data, { placeholder: "автомат" }),
         field("Цвет", "color", data, { placeholder: "не белый" }),
         field("Максимальная цена ТС", "vehicleBudget", data, { placeholder: "25000" }),
@@ -212,7 +211,11 @@ export function renderForm(data, { tab = "contract" } = {}) {
       ${section(
         "Пакет документов",
         [
-          field("Рынок", "packageType", data, {
+          field("Название документа", "documentTitle", data, {
+            wide: true,
+            placeholder: "Пежо 308, Дедкова",
+          }),
+          field("Тип договора", "packageType", data, {
             type: "select",
             options: [
               ["by", "Беларусь — поиск и подбор"],
@@ -387,20 +390,26 @@ export function renderSetup({ error = "", url = "", anonKey = "" } = {}) {
     </div>`;
 }
 
-export function renderArchive({ rows = [], query = "", error = "" } = {}) {
+function packageLabel(row) {
+  return row?.payload?.packageType === "eu" ? "ЕС" : "Беларусь";
+}
+
+export function renderArchive({ rows = [], query = "", error = "", showNew = false } = {}) {
   const filtered = rows.filter((row) => {
     const q = query.trim().toLowerCase();
     if (!q) return true;
-    return `${row.contract_number || ""} ${row.client_name || ""}`.toLowerCase().includes(q);
+    const title = row?.payload?.documentTitle || "";
+    return `${title} ${row.contract_number || ""} ${row.client_name || ""} ${packageLabel(row)}`.toLowerCase().includes(q);
   });
   const body = filtered.length
     ? filtered
         .map(
           (row) => `
         <tr data-action="open" data-id="${escapeHtml(row.id)}">
+          <td>${escapeHtml(row?.payload?.documentTitle || "Без названия")}</td>
+          <td>${escapeHtml(packageLabel(row))}</td>
           <td>${escapeHtml(row.contract_number || "—")}</td>
           <td>${escapeHtml(row.client_name || "Без клиента")}</td>
-          <td>${escapeHtml(row.amount ? `${row.amount} BYN` : "—")}</td>
           <td>${escapeHtml(formatDateTime(row.updated_at))}</td>
           <td class="archive-actions">
             <button type="button" data-action="delete" data-id="${escapeHtml(row.id)}">Удалить</button>
@@ -408,23 +417,43 @@ export function renderArchive({ rows = [], query = "", error = "" } = {}) {
         </tr>`,
         )
         .join("")
-    : `<tr><td colspan="5" class="archive-empty">${
-        rows.length ? "Ничего не найдено." : "Архив пуст. Создайте первый договор — он появится и у коллеги."
+    : `<tr><td colspan="6" class="archive-empty">${
+        rows.length ? "Ничего не найдено." : "Документов пока нет. Создайте первый — он останется в этом списке."
       }</td></tr>`;
 
   return `
     <div class="archive">
+      ${
+        showNew
+          ? `<form class="new-doc" id="new-doc-form">
+              <h2>Новый документ</h2>
+              <label class="field wide"><span class="field-label">Название</span>
+                <input name="title" required placeholder="Например: Пежо 308, Дедкова" autofocus />
+              </label>
+              <fieldset class="new-doc-types">
+                <legend>Тип договора</legend>
+                <label><input type="radio" name="packageType" value="by" checked /> Беларусь — поиск и подбор</label>
+                <label><input type="radio" name="packageType" value="eu" /> ЕС — аукционы и доставка</label>
+              </fieldset>
+              <div class="new-doc-actions">
+                <button type="submit" class="primary">Создать и открыть</button>
+                <button type="button" class="ghost" data-action="cancel-new">Отмена</button>
+              </div>
+            </form>`
+          : ""
+      }
       <div class="archive-bar">
-        <input name="search" value="${escapeHtml(query)}" placeholder="Поиск по клиенту или номеру" data-action="search" />
-        <button type="button" class="primary" data-action="new">Новый договор</button>
+        <input name="search" value="${escapeHtml(query)}" placeholder="Поиск по названию, клиенту или номеру" data-action="search" />
+        <button type="button" class="primary" data-action="new">Новый документ</button>
       </div>
       ${error ? `<p class="gate-error">${escapeHtml(error)}</p>` : ""}
       <table class="archive-table">
         <thead>
           <tr>
+            <th>Название</th>
+            <th>Тип</th>
             <th>Номер</th>
             <th>Клиент</th>
-            <th>Сумма</th>
             <th>Изменён</th>
             <th></th>
           </tr>

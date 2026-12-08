@@ -140,6 +140,9 @@ export function normalizeContractData(data) {
     next.invoiceCarYear = next.vehicleYearFrom || next.vehicleYearTo || "";
   }
   if (!String(next.invoiceCarVin || "").trim()) next.invoiceCarVin = next.vehicleVin || "";
+  if (!String(next.engineSpec || "").trim()) {
+    next.engineSpec = [next.engineVolume, next.fuel].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
+  }
   return next;
 }
 

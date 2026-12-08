@@ -1,3 +1,5 @@
+import { htmlToDocxBlob } from "./docx.js";
+
 export function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -178,7 +180,7 @@ export function renderSheet(doc, { pageBreakBefore = false, word = false } = {})
   // into blank pages — so Word CSS drops those, and embedded annex gets one marker.
   const annexBreak =
     word && doc.annex1 && !annexOnly
-      ? `<br clear="all" style="page-break-before:always;" />`
+      ? `<br data-break="page" clear="all" style="page-break-before:always;" />`
       : "";
   const annexSigns = word ? signsHtml(doc.signatures, opts) : `<div class="sheet-keep">${signsHtml(doc.signatures, opts)}</div>`;
   const annex = doc.annex1
@@ -210,7 +212,7 @@ export function renderSheet(doc, { pageBreakBefore = false, word = false } = {})
   const breakCls = pageBreakBefore ? " sheet-break" : "";
   // One ordinary break only. Avoid mso section-break and stacking with CSS breaks.
   const breakMarker = pageBreakBefore
-    ? `<br clear="all" style="page-break-before:always;" />`
+    ? `<br data-break="page" clear="all" style="page-break-before:always;" />`
     : "";
   const tag = word ? "div" : "article";
   return `
@@ -401,10 +403,11 @@ ${inner}
 </div>
 </body>
 </html>`;
-  const blob = new Blob(["\ufeff", html], { type: "application/msword;charset=utf-8" });
+  const blob = htmlToDocxBlob(html);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = filename.endsWith(".doc") ? filename : `${filename}.doc`;
+  const docxName = filename.replace(/\.docx?$/i, "") + ".docx";
+  a.download = docxName;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

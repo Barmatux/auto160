@@ -3,6 +3,22 @@ import { computeVat, moneyPhrase } from "./money.js";
 import { buildPreamble, buildSignatures, vatClause } from "./contract.js";
 import { normalizeContractData } from "./defaults.js";
 
+function mileageLabel(value) {
+  const text = String(value || "").trim();
+  if (!text) return "на согласование";
+  if (/км/i.test(text)) return text;
+  const n = Number(text.replace(/\s/g, "").replace(",", "."));
+  if (Number.isFinite(n) && n >= 1000) return `${text} км`;
+  return `${text} тыс. км`;
+}
+
+function engineLabel(d) {
+  const spec = String(d.engineSpec || "").trim();
+  if (spec) return spec;
+  const joined = [d.engineVolume, d.fuel].map((part) => String(part || "").trim()).filter(Boolean).join(" ");
+  return joined || "на согласование";
+}
+
 function yearLabel(row) {
   if (!row.yearFrom && !row.yearTo) return "на согласование";
   if (row.yearFrom && row.yearTo && row.yearFrom !== row.yearTo) {
@@ -22,9 +38,8 @@ function annexVehicleKv(d) {
     rows.push([list.length > 1 ? `Год выпуска (${index + 1})` : "Год выпуска", yearLabel(row)]);
   });
   rows.push(
-    ["Пробег, не более", d.mileageMax ? `${d.mileageMax} тыс. км` : "на согласование"],
-    ["Топливо", dash(d.fuel, "на согласование")],
-    ["Объём двигателя", dash(d.engineVolume, "на согласование")],
+    ["Пробег, не более", mileageLabel(d.mileageMax)],
+    ["Двигатель", engineLabel(d)],
     ["Коробка передач", dash(d.transmission, "на согласование")],
     ["Цвет", dash(d.color, "на согласование")],
     [

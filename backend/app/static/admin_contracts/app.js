@@ -5,8 +5,8 @@ import { buildAct } from "./lib/act.js";
 import { buildCarInvoice, buildInvoice } from "./lib/invoice.js";
 import { moneyPhrase } from "./lib/money.js";
 import { suggestContractNumber, todayIso } from "./lib/format.js";
-import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261118-15";
-import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261118-15";
+import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261208-16";
+import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261208-16";
 import {
   createContract,
   deleteContract,
@@ -173,16 +173,16 @@ function resolveExportDocs(kind) {
 
 function wordName(kind) {
   const stamp = data.contractNumber || "draft";
-  if (kind === "invoice") return `Schet_uslugi_${stamp}.doc`;
-  if (kind === "car-invoice") return `Schet_avto_${stamp}.doc`;
-  if (kind === "act") return `Akt_${stamp}.doc`;
-  if (kind === "annex") return `Prilozhenie_${stamp}.doc`;
-  if (kind === "pack") return `Paket_${stamp}.doc`;
-  return `Dogovor_${stamp}.doc`;
+  if (kind === "invoice") return `Schet_uslugi_${stamp}.docx`;
+  if (kind === "car-invoice") return `Schet_avto_${stamp}.docx`;
+  if (kind === "act") return `Akt_${stamp}.docx`;
+  if (kind === "annex") return `Prilozhenie_${stamp}.docx`;
+  if (kind === "pack") return `Paket_${stamp}.docx`;
+  return `Dogovor_${stamp}.docx`;
 }
 
 function pdfName(kind) {
-  return wordName(kind).replace(/\.doc$/i, ".pdf");
+  return wordName(kind).replace(/\.docx$/i, ".pdf");
 }
 
 function closeExportMenus() {
@@ -243,11 +243,10 @@ function paint() {
 
   const screen = tab === "archive" ? "archive" : tab;
   const heading = titles[screen] || titles.contract;
+  const docTitle = String(data.documentTitle || "").trim();
   document.getElementById("toolbar-title").textContent =
     screen === "contract"
-      ? isByPackage(data)
-        ? "Договор подбора в Беларуси"
-        : "Договор подбора ЕС"
+      ? docTitle || (isByPackage(data) ? "Договор подбора в Беларуси" : "Договор подбора в ЕС")
       : heading.h;
   document.getElementById("toolbar-lead").textContent = (titles[screen] || titles.contract).p;
   document.getElementById("doc-actions").hidden = screen === "archive" || screen === "analysis";
@@ -263,7 +262,7 @@ function paint() {
     const caret = activeSearch ? document.activeElement.selectionStart : null;
     workspace.hidden = true;
     single.hidden = false;
-    single.innerHTML = renderArchive({ rows: records, query, error: archiveError });
+    single.innerHTML = renderArchive({ rows: records, query, error: archiveError, showNew: showNewDialog });
     const search = single.querySelector("[data-action=search]");
     if (activeSearch && search) {
       search.focus();
@@ -314,14 +313,25 @@ async function openRecord(id) {
   paint();
 }
 
-async function createNew() {
+let showNewDialog = false;
+
+async function createNew(opts) {
   pushDraftSnapshot("перед новым договором");
-  data = createDefaultData();
+  const packageType = opts?.packageType === "eu" ? "eu" : "by";
+  data = applyPackageDefaults({
+    ...createDefaultData(),
+    packageType,
+    documentTitle: String(opts?.title || "").trim(),
+  });
+  data.documentTitle = String(opts?.title || "").trim();
+  data.packageType = packageType;
   formNeedsPaint = true;
   const row = await createContract(data);
   recordId = row.id;
+  records = [row, ...records.filter((item) => item.id !== row.id)];
   setSaveStatus("Сохранено");
   saveLocal();
+  showNewDialog = false;
   view = "editor";
   tab = "contract";
   paint();
@@ -601,6 +611,52 @@ const PDF_DOC_CSS = `
   #contracts-pdf-root .page-break { display: none !important; }
 `;
 
+async function ensurePdfLibs() {
+  await loadScriptOnce("/static/admin_contracts/vendor/html2canvas.min.js?v=20261208-1");
+  await loadScriptOnce("/static/admin_contracts/vendor/jspdf.umd.min.js?v=20261208-1");
+  if (typeof window.html2canvas !== "function" || !window.jspdf?.jsPDF) {
+    throw new Error("PDF-модуль не готов");
+  }
+}
+
+/** Paint one document, then slice the bitmap into A4 pages. Each document starts on a fresh page. */
+async function addElementPages(pdf, element, { isFirst }) {
+  const widthPx = Math.max(1, Math.ceil(element.getBoundingClientRect().width || element.scrollWidth));
+  const canvas = await window.html2canvas(element, {
+    scale: 2,
+    backgroundColor: "#ffffff",
+    useCORS: true,
+    windowWidth: widthPx,
+    width: widthPx,
+    scrollX: 0,
+    scrollY: 0,
+    x: 0,
+    y: 0,
+  });
+  const margin = 12;
+  const contentW = 210 - margin * 2;
+  const contentH = 297 - margin * 2;
+  const pxPerMm = canvas.width / contentW;
+  const pagePx = Math.max(1, Math.floor(contentH * pxPerMm));
+  let y = 0;
+  let index = 0;
+  while (y < canvas.height - 2) {
+    const sliceH = Math.min(pagePx, canvas.height - y);
+    const slice = document.createElement("canvas");
+    slice.width = canvas.width;
+    slice.height = sliceH;
+    const ctx = slice.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, slice.width, slice.height);
+    ctx.drawImage(canvas, 0, y, canvas.width, sliceH, 0, 0, canvas.width, sliceH);
+    if (!(isFirst && index === 0)) pdf.addPage();
+    pdf.addImage(slice.toDataURL("image/jpeg", 0.92), "JPEG", margin, margin, contentW, sliceH / pxPerMm);
+    y += sliceH;
+    index += 1;
+    if (index > 40) break;
+  }
+}
+
 async function downloadPdfDocs(kind) {
   const docs = resolveExportDocs(kind).filter(
     (doc) =>
@@ -642,11 +698,7 @@ async function downloadPdfDocs(kind) {
   document.body.appendChild(wrap);
 
   try {
-    await loadScriptOnce("/static/admin_contracts/vendor/html2pdf.bundle.min.js?v=20261117-1");
-    if (typeof window.html2pdf !== "function") {
-      throw new Error("PDF-модуль не готов");
-    }
-
+    await ensurePdfLibs();
     const target = wrap.querySelector("#contracts-pdf-body");
     await waitForImages(target);
     if (document.fonts?.ready) {
@@ -656,64 +708,19 @@ async function downloadPdfDocs(kind) {
         /* ignore */
       }
     }
-    await new Promise((r) => window.setTimeout(r, 80));
-    void target.offsetHeight;
-
-    if (!target || target.scrollHeight < 20) {
-      throw new Error("Документ для PDF пуст");
+    await new Promise((r) => window.setTimeout(r, 50));
+    const sheets = [...target.querySelectorAll(".sheet")];
+    if (!sheets.length) throw new Error("Документ для PDF пуст");
+    const pdf = new window.jspdf.jsPDF({ unit: "mm", format: "a4", orientation: "portrait" });
+    for (let i = 0; i < sheets.length; i += 1) {
+      const holder = document.createElement("div");
+      holder.style.cssText = `width:${PDF_CONTENT_WIDTH_MM}mm;background:#fff;color:#000;`;
+      holder.appendChild(sheets[i]);
+      wrap.appendChild(holder);
+      await waitForImages(holder);
+      await addElementPages(pdf, holder, { isFirst: i === 0 });
     }
-
-    const captureWidth = Math.ceil(target.getBoundingClientRect().width || target.scrollWidth || 650);
-    const filename = pdfName(kind);
-    await window
-      .html2pdf()
-      .set({
-        margin: PDF_MARGIN_MM,
-        filename,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          allowTaint: true,
-          backgroundColor: "#ffffff",
-          logging: false,
-          scrollX: 0,
-          scrollY: 0,
-          x: 0,
-          y: 0,
-          windowWidth: captureWidth,
-          windowHeight: Math.ceil(target.scrollHeight) + 24,
-          onclone(clonedDoc) {
-            const root = clonedDoc.getElementById("contracts-pdf-root");
-            if (root) {
-              root.style.cssText = `position:absolute;left:0;top:0;width:${PDF_CONTENT_WIDTH_MM}mm;padding:0;margin:0;overflow:visible;opacity:1;visibility:visible;background:#fff;color:#000;transform:none;`;
-            }
-            const body = clonedDoc.getElementById("contracts-pdf-body");
-            if (body) {
-              body.style.cssText = "width:100%;margin:0;padding:0;color:#000;background:#fff;";
-            }
-            clonedDoc.querySelectorAll("#contracts-pdf-root .sheet").forEach((el) => {
-              el.style.minHeight = "0";
-              el.style.height = "auto";
-              el.style.padding = "0";
-              el.style.margin = "0";
-              el.style.width = "100%";
-              el.style.border = "0";
-              el.style.boxShadow = "none";
-              el.style.background = "#fff";
-            });
-          },
-        },
-        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
-        // avoid-all + css (no legacy): legacy mode was slicing canvas into striped pages with holes.
-        pagebreak: {
-          mode: ["avoid-all", "css"],
-          before: [".sheet-break", ".sheet-annex", ".sheet-annex-only"],
-          avoid: [".sheet-keep", ".signs", ".sheet-kv", ".sheet-kv tr", ".sheet-table tr"],
-        },
-      })
-      .from(target)
-      .save();
+    pdf.save(pdfName(kind));
   } catch (err) {
     console.error(err);
     window.alert(err?.message || "Не удалось сохранить PDF");
@@ -754,8 +761,18 @@ document.body.addEventListener("click", async (e) => {
       return;
     }
     if (action === "new") {
-      await createNew();
-    } else if (action === "open") {
+      showNewDialog = true;
+      tab = "archive";
+      view = "archive";
+      paint();
+      return;
+    }
+    if (action === "cancel-new") {
+      showNewDialog = false;
+      paint();
+      return;
+    }
+    if (action === "open") {
       await openRecord(btn.dataset.id);
     } else if (action === "delete") {
       e.preventDefault();
@@ -770,9 +787,11 @@ document.body.addEventListener("click", async (e) => {
     } else if (action === "sample") {
       pushDraftSnapshot("перед вставкой примера");
       const date = data.contractDate || todayIso();
+      const { marketplace: _byMarket, ...sampleRest } = SAMPLE_CLIENT;
       data = {
         ...data,
-        ...SAMPLE_CLIENT,
+        ...sampleRest,
+        marketplace: data.marketplace,
         contractNumber: data.contractNumber || suggestContractNumber(date, isByPackage(data) ? "Б" : "П"),
         contractDate: date,
         actDate: data.actDate || date,
@@ -828,6 +847,22 @@ document.body.addEventListener("click", async (e) => {
 
 document.addEventListener("click", (e) => {
   if (!e.target.closest(".export-menu")) closeExportMenus();
+});
+
+document.body.addEventListener("submit", async (e) => {
+  const form = e.target;
+  if (!(form instanceof HTMLFormElement) || form.id !== "new-doc-form") return;
+  e.preventDefault();
+  const fd = new FormData(form);
+  const title = String(fd.get("title") || "").trim();
+  if (!title) return;
+  try {
+    await createNew({ title, packageType: String(fd.get("packageType") || "by") });
+  } catch (err) {
+    archiveError = err.message || "Не удалось создать документ";
+    showNewDialog = true;
+    paint();
+  }
 });
 
 async function boot() {
