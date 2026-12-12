@@ -1,13 +1,13 @@
 import { applyPackageDefaults, createDefaultData, normalizeContractData, SAMPLE_CLIENT } from "./lib/defaults.js";
 import { buildContract, isByPackage, isSalePackage } from "./lib/contract.js";
-import { buildSaleContract, buildTransferAct } from "./lib/sale.js?v=20261212-act";
+import { buildSaleContract, buildTransferAct } from "./lib/sale.js?v=20261212-cols";
 import { buildByContract } from "./lib/contractBy.js";
 import { buildAct } from "./lib/act.js";
 import { buildCarInvoice, buildInvoice } from "./lib/invoice.js";
 import { moneyPhrase } from "./lib/money.js";
 import { suggestContractNumber, todayIso } from "./lib/format.js";
-import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261212-act";
-import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261212-act";
+import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261212-cols";
+import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261212-cols";
 import {
   createContract,
   deleteContract,

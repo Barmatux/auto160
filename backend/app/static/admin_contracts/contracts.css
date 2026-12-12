@@ -556,6 +556,29 @@ body.theme-admin .sheet h2,
   color: #000;
 }
 
+.sheet-cols {
+  width: 100%;
+  border: 0 !important;
+  border-collapse: collapse;
+  margin: 8px 0 0;
+  color: #000;
+}
+
+.sheet-cols td {
+  width: 50%;
+  vertical-align: top;
+  border: 0 !important;
+  padding: 0 14px 0 0;
+  color: #000;
+}
+
+.sheet-line {
+  margin: 0;
+  text-align: left;
+  line-height: 1.25;
+  color: #000;
+}
+
 .sheet-meta td {
   border: 0 !important;
   background: transparent !important;

@@ -1,4 +1,4 @@
-import { htmlToDocxBlob } from "./docx.js";
+import { htmlToDocxBlob } from "./docx.js?v=20261212-cols";
 
 export function escapeHtml(value) {
   return String(value ?? "")
@@ -22,6 +22,19 @@ function blockHtml(block, { word = false } = {}) {
   if (block.type === "note") return `<p class="sheet-note">${escapeHtml(block.text)}</p>`;
   if (block.type === "space") {
     return word ? `<p class="sheet-space">&nbsp;</p>` : `<div class="sheet-space"></div>`;
+  }
+  if (block.type === "pair") {
+    const cell = (lines) =>
+      (lines || [])
+        .map((line) => `<p class="sheet-line">${line ? escapeHtml(line) : "&nbsp;"}</p>`)
+        .join("");
+    const rows = (block.rows || [])
+      .map(
+        (row) =>
+          `<tr><td valign="top" width="50%">${cell(row.left)}</td><td valign="top" width="50%">${cell(row.right)}</td></tr>`,
+      )
+      .join("");
+    return `<table class="sheet-cols" border="0" cellspacing="0" cellpadding="0" width="100%"><tbody>${rows}</tbody></table>`;
   }
   if (block.type === "kv") {
     const rows = block.rows

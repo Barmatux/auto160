@@ -182,10 +182,14 @@ function propsForBlock(el) {
 
 function blockParagraph(el) {
   const text = (el.textContent || "").replace(/\u00a0/g, " ").trim();
-  if (!text && !el.querySelector("br")) return "";
-  const after = has(el, "letter-line") || has(el, "sign-line-text") || has(el, "sign-title") ? 40 : 120;
+  const tight = has(el, "sheet-line");
+  if (!text && !el.querySelector("br")) {
+    if (!tight) return "";
+    return paragraph(textRun("\u00a0", propsForBlock(el)), { align: "left", after: 0 });
+  }
+  const after = tight ? 0 : has(el, "letter-line") || has(el, "sign-line-text") || has(el, "sign-title") ? 40 : 120;
   return paragraph(inlineRuns(el, propsForBlock(el)), {
-    align: alignOf(el),
+    align: tight ? "left" : alignOf(el),
     after,
     indent: has(el, "preamble") ? 420 : 0,
   });
