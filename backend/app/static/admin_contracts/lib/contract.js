@@ -537,6 +537,11 @@ export function buildSignatures(d) {
   };
 }
 
+export function isSalePackage(d) {
+  return d?.packageType === "dkp";
+}
+
 export function isByPackage(d) {
-  return (d.packageType || "by") !== "eu";
+  const type = d?.packageType || "by";
+  return type !== "eu" && type !== "dkp";
 }

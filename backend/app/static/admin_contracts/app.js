@@ -1,12 +1,13 @@
 import { applyPackageDefaults, createDefaultData, normalizeContractData, SAMPLE_CLIENT } from "./lib/defaults.js";
-import { buildContract, isByPackage } from "./lib/contract.js";
+import { buildContract, isByPackage, isSalePackage } from "./lib/contract.js";
+import { buildSaleContract, buildTransferAct } from "./lib/sale.js";
 import { buildByContract } from "./lib/contractBy.js";
 import { buildAct } from "./lib/act.js";
 import { buildCarInvoice, buildInvoice } from "./lib/invoice.js";
 import { moneyPhrase } from "./lib/money.js";
 import { suggestContractNumber, todayIso } from "./lib/format.js";
-import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261208-16";
-import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261208-16";
+import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261212-dkp";
+import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261212-dkp";
 import {
   createContract,
   deleteContract,
@@ -122,6 +123,7 @@ function restoreDraftSnapshot() {
 }
 
 function buildFullContract() {
+  if (isSalePackage(data)) return buildSaleContract(data);
   return isByPackage(data) ? buildByContract(data) : buildContract(data);
 }
 
@@ -152,12 +154,20 @@ function currentDocument() {
 
 /** Preview HTML for the active tab. Contract pack uses service invoice, not car invoice. */
 function previewHtml() {
+  if (isSalePackage(data) && tab === "contract") {
+    return renderSheets([buildSaleContract(data), buildTransferAct(data)]);
+  }
   if (tab === "invoice") return renderSheet(buildCarInvoice(data));
-  if (tab === "act") return renderSheet(buildAct(data));
+  if (tab === "act") return renderSheet(isSalePackage(data) ? buildTransferAct(data) : buildAct(data));
   return renderSheets([buildFullContract(), buildInvoice(data), buildAct(data)]);
 }
 
 function resolveExportDocs(kind) {
+  if (isSalePackage(data)) {
+    if (kind === "act") return [buildTransferAct(data)];
+    if (kind === "contract") return [buildSaleContract(data)];
+    return [buildSaleContract(data), buildTransferAct(data)];
+  }
   if (kind === "invoice") return [buildInvoice(data)];
   if (kind === "car-invoice") return [buildCarInvoice(data)];
   if (kind === "act") return [buildAct(data)];
@@ -177,7 +187,7 @@ function wordName(kind) {
   if (kind === "car-invoice") return `Schet_avto_${stamp}.docx`;
   if (kind === "act") return `Akt_${stamp}.docx`;
   if (kind === "annex") return `Prilozhenie_${stamp}.docx`;
-  if (kind === "pack") return `Paket_${stamp}.docx`;
+  if (kind === "pack") return isSalePackage(data) ? `DKP_${stamp}.docx` : `Paket_${stamp}.docx`;
   return `Dogovor_${stamp}.docx`;
 }
 
@@ -246,9 +256,24 @@ function paint() {
   const docTitle = String(data.documentTitle || "").trim();
   document.getElementById("toolbar-title").textContent =
     screen === "contract"
-      ? docTitle || (isByPackage(data) ? "Договор подбора в Беларуси" : "Договор подбора в ЕС")
+      ? docTitle ||
+        (isSalePackage(data)
+          ? "Договор купли-продажи"
+          : isByPackage(data)
+            ? "Договор подбора в Беларуси"
+            : "Договор подбора в ЕС")
       : heading.h;
-  document.getElementById("toolbar-lead").textContent = (titles[screen] || titles.contract).p;
+  document.getElementById("toolbar-lead").textContent =
+    screen === "contract" && isSalePackage(data)
+      ? "Справа: договор купли-продажи и акт приёма-передачи (приложение № 1)."
+      : (titles[screen] || titles.contract).p;
+  const sale = isSalePackage(data) && screen === "contract";
+  document.querySelectorAll("[data-kind]").forEach((btn) => {
+    const kind = btn.dataset.kind;
+    if (kind === "pack") btn.textContent = sale ? "ДКП + акт приёма-передачи" : "Договор + приложение + счёт + акт";
+    if (kind === "act") btn.textContent = sale ? "Акт приёма-передачи" : "Акт";
+    btn.hidden = sale && ["annex", "invoice", "car-invoice"].includes(kind);
+  });
   document.getElementById("doc-actions").hidden = screen === "archive" || screen === "analysis";
   document.getElementById("btn-sample").hidden = screen === "archive" || screen === "analysis";
   updateRestoreButton();
@@ -317,7 +342,7 @@ let showNewDialog = false;
 
 async function createNew(opts) {
   pushDraftSnapshot("перед новым договором");
-  const packageType = opts?.packageType === "eu" ? "eu" : "by";
+  const packageType = ["by", "eu", "dkp"].includes(opts?.packageType) ? opts.packageType : "by";
   data = applyPackageDefaults({
     ...createDefaultData(),
     packageType,

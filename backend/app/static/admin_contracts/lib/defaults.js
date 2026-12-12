@@ -1,4 +1,5 @@
 import { suggestContractNumber, suggestInvoiceNumber, todayIso } from "./format.js";
+import { suggestSaleNumber } from "./sale.js";
 
 export const BY_SERVICE =
   "Информационно-консультационные услуги по поиску и подбору транспортного средства на рынке Республики Беларусь";
@@ -6,8 +7,17 @@ export const EU_SERVICE =
   "Информационно-консультационные услуги по подбору транспортного средства на рынке Европейского союза и информационному сопровождению его приобретения";
 
 export function applyPackageDefaults(data) {
-  const by = (data.packageType || "by") !== "eu";
+  const type = data.packageType || "by";
   const date = data.contractDate || todayIso();
+  if (type === "dkp") {
+    return {
+      ...data,
+      packageType: "dkp",
+      contractNumber: suggestSaleNumber(date),
+      saleKind: data.saleKind || "Легковой автомобиль (вагон)",
+    };
+  }
+  const by = type !== "eu";
   return {
     ...data,
     marketplace: by

@@ -121,8 +121,109 @@ function renderCarInvoiceForm(data) {
     </form>`;
 }
 
+function renderSaleForm(data) {
+  const buyer =
+    data.clientType === "legal"
+      ? [
+          field("Наименование", "clientCompany", data, { wide: true }),
+          field("УНП", "clientUnp", data),
+          field("Адрес", "clientAddress", data, { wide: true }),
+          field("Руководитель", "clientDirector", data),
+          field("Руководитель (родительный)", "clientDirectorGenitive", data),
+          field("Основание", "clientBasis", data),
+        ]
+      : [
+          field("Пол", "gender", data, {
+            type: "select",
+            options: [
+              ["male", "Мужской"],
+              ["female", "Женский"],
+            ],
+          }),
+          field("ФИО", "clientName", data, { wide: true, placeholder: "Иванов Иван Иванович" }),
+          field("Идентификационный номер", "personalNumber", data),
+          field("Паспорт", "passport", data, { placeholder: "MC3886924" }),
+          field("Кем выдан", "passportIssuer", data),
+          field("Дата выдачи", "passportDate", data, { type: "date" }),
+          field("Адрес", "clientAddress", data, { wide: true }),
+        ];
+  return `
+    <form class="form" id="contract-form">
+      ${section(
+        "Договор",
+        [
+          field("Название документа", "documentTitle", data, { wide: true, placeholder: "ДКП, Пежо 308" }),
+          field("Тип договора", "packageType", data, {
+            type: "select",
+            options: [
+              ["by", "Беларусь — поиск и подбор"],
+              ["eu", "ЕС — аукционы и доставка"],
+              ["dkp", "ДКП — купля-продажа"],
+            ],
+          }),
+          field("Номер", "contractNumber", data, { placeholder: "001-0226" }),
+          field("Дата", "contractDate", data, { type: "date" }),
+          field("Город", "city", data),
+        ].join(""),
+      )}
+      <p class="hint">Продавец — ООО «Сканди Моторс». Текст как в договоре NV300: цена, оплата на счёт Сканди и акт приёма-передачи приложением № 1.</p>
+      ${section(
+        "Покупатель",
+        [
+          field("Тип", "clientType", data, {
+            type: "select",
+            options: [
+              ["individual", "Физическое лицо"],
+              ["legal", "Юридическое лицо"],
+            ],
+          }),
+          ...buyer,
+          field("Телефон", "clientPhone", data),
+        ].join(""),
+      )}
+      ${section(
+        "Транспортное средство",
+        [
+          field("Марка", "invoiceCarMake", data, { placeholder: "Nissan" }),
+          field("Модель", "invoiceCarModel", data, { placeholder: "NV300" }),
+          field("Год выпуска", "invoiceCarYear", data, { placeholder: "2016" }),
+          field("Цвет", "saleColor", data, { placeholder: "серый" }),
+          field("Регистрационный знак", "salePlate", data, { placeholder: "2IAT0247" }),
+          field("VIN", "invoiceCarVin", data, { wide: true }),
+          field("Свидетельство о регистрации", "saleRegDoc", data, {
+            wide: true,
+            placeholder: "серия 2ТМ № 0046730 выдано 23.01.2026г.",
+          }),
+          field("Как назвать в акте", "saleKind", data, {
+            wide: true,
+            placeholder: "Легковой автомобиль (вагон)",
+          }),
+        ].join(""),
+      )}
+      ${section(
+        "Цена",
+        [
+          field("Стоимость, BYN", "amount", data, { placeholder: "57000" }),
+          field("Дата акта приема-передачи", "actDate", data, { type: "date" }),
+        ].join(""),
+      )}
+      <details class="executor-details">
+        <summary>Реквизиты продавца — Сканди Моторс</summary>
+        <div class="form-grid">
+          ${field("Полное наименование", "executorName", data, { wide: true })}
+          ${field("УНП", "executorUnp", data)}
+          ${field("Адрес", "executorAddress", data, { wide: true })}
+          ${field("Директор", "executorDirector", data)}
+          ${field("Директор в родительном", "executorDirectorGenitive", data)}
+          ${field("Подпись", "executorDirectorShort", data)}
+        </div>
+      </details>
+    </form>`;
+}
+
 export function renderForm(data, { tab = "contract" } = {}) {
   if (tab === "invoice") return renderCarInvoiceForm(data);
+  if (data.packageType === "dkp") return renderSaleForm(data);
   const clientFields =
     data.clientType === "legal"
       ? [
@@ -220,6 +321,7 @@ export function renderForm(data, { tab = "contract" } = {}) {
             options: [
               ["by", "Беларусь — поиск и подбор"],
               ["eu", "ЕС — аукционы и доставка"],
+              ["dkp", "ДКП — купля-продажа"],
             ],
           }),
           field("Номер договора", "contractNumber", data, { placeholder: by ? "Б191026" : "П100926" }),
@@ -391,7 +493,10 @@ export function renderSetup({ error = "", url = "", anonKey = "" } = {}) {
 }
 
 function packageLabel(row) {
-  return row?.payload?.packageType === "eu" ? "ЕС" : "Беларусь";
+  const type = row?.payload?.packageType;
+  if (type === "eu") return "ЕС";
+  if (type === "dkp") return "ДКП";
+  return "Беларусь";
 }
 
 export function renderArchive({ rows = [], query = "", error = "", showNew = false } = {}) {
@@ -434,6 +539,7 @@ export function renderArchive({ rows = [], query = "", error = "", showNew = fal
                 <legend>Тип договора</legend>
                 <label><input type="radio" name="packageType" value="by" checked /> Беларусь — поиск и подбор</label>
                 <label><input type="radio" name="packageType" value="eu" /> ЕС — аукционы и доставка</label>
+                <label><input type="radio" name="packageType" value="dkp" /> ДКП</label>
               </fieldset>
               <div class="new-doc-actions">
                 <button type="submit" class="primary">Создать и открыть</button>
