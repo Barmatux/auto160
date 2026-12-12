@@ -1,13 +1,13 @@
 import { applyPackageDefaults, createDefaultData, normalizeContractData, SAMPLE_CLIENT } from "./lib/defaults.js";
 import { buildContract, isByPackage, isSalePackage } from "./lib/contract.js";
-import { buildSaleContract, buildTransferAct } from "./lib/sale.js";
+import { buildSaleContract, buildTransferAct } from "./lib/sale.js?v=20261212-act";
 import { buildByContract } from "./lib/contractBy.js";
 import { buildAct } from "./lib/act.js";
 import { buildCarInvoice, buildInvoice } from "./lib/invoice.js";
 import { moneyPhrase } from "./lib/money.js";
 import { suggestContractNumber, todayIso } from "./lib/format.js";
-import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261212-dkp";
-import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261212-dkp";
+import { downloadWord, renderSheet, renderSheets } from "./render.js?v=20261212-act";
+import { renderAnalysis, renderArchive, renderForm } from "./ui.js?v=20261212-act";
 import {
   createContract,
   deleteContract,
@@ -148,7 +148,7 @@ function buildAnnexOnlyDoc() {
 
 function currentDocument() {
   if (tab === "invoice") return buildCarInvoice(data);
-  if (tab === "act") return buildAct(data);
+  if (tab === "act") return isSalePackage(data) ? buildTransferAct(data) : buildAct(data);
   return buildFullContract();
 }
 

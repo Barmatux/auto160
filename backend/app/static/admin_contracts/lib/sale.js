@@ -109,24 +109,32 @@ export function buildSaleContract(d) {
   };
 }
 
-/** Appendix 1: the buyer handover act printed with the sale contract. */
+/** Appendix 1: buyer handover act, same text as «акт приема покупателем». */
 export function buildTransferAct(d) {
   const number = dash(d.contractNumber, "________");
   const contractDate = formatDateInvoice(d.contractDate);
-  const actDate = formatDateInvoice(d.actDate || d.contractDate);
+  const actDate = formatDateInvoice(d.actDate || d.contractDate).replace(/г\.$/, " г.");
   const car = vehicleFacts(d);
   const g = buyerGender(d);
   const buyerName = d.clientType === "legal" ? dash(d.clientCompany) : dash(d.clientName, "________________");
+  const buyerShort =
+    d.clientType === "legal"
+      ? initialsFromFullName(d.clientDirector) || "________________"
+      : initialsFromFullName(d.clientName) || "________________";
   const buyerPassport =
     d.clientType === "legal"
       ? `УНП ${dash(d.clientUnp, "________________")}`
-      : `Паспорт ${dash(d.passport, "________________")} выдан ${d.passportDate ? `${formatDateShort(d.passportDate)}г.` : "__________"} ${dash(d.passportIssuer, "")}.`.trim();
+      : `Паспорт ${dash(d.passport, "________________")} выдан ${d.passportDate ? `${formatDateShort(d.passportDate)}г.` : "__________"} ${dash(d.passportIssuer, "________________")}.`;
+  const address = dash(d.executorAddress, "г. Минск, ул. Скрыганова, дом 6, помещение 7.");
+  const buyerAddress = dash(d.clientAddress, "________________");
+  const buyerAddressLine =
+    buyerAddress === "________________" || buyerAddress.endsWith(".") ? buyerAddress : `${buyerAddress}.`;
   return {
     kind: "transfer",
-    kicker: "Приложение № 1",
+    kicker: "Приложение №1",
     title: "АКТ ПРИЕМА-ПЕРЕДАЧИ АВТОМОБИЛЯ",
     subtitle: [`к Договору купли-продажи № ${number} от ${contractDate}`],
-    meta: { city: `г. ${dash(d.city, "Минск")}`, date: actDate.replace(/г\.$/, " г.") },
+    meta: { city: `г. ${dash(d.city, "Минск")}`, date: actDate },
     preamble: `${dash(d.executorShort, "ООО «Сканди Моторс»")} именуемое в дальнейшем «Продавец», в лице директора ${dash(d.executorDirectorGenitive, "Герасимца Максима Сергеевича")}, действующего на основании Устава, и ${buyerName}, ${g.who} в дальнейшем «Покупатель», с другой стороны, при совместном наименовании «Стороны», заключили между собой настоящий акт приёма-передачи к договору купли-продажи № ${number} от ${contractDate} о нижеследующем:`,
     blocks: [
       {
@@ -145,27 +153,36 @@ export function buildTransferAct(d) {
         type: "p",
         text: "Настоящий акт приёма-передачи составлен в 3 (трех) экземплярах, имеющих равную юридическую силу.",
       },
-      { type: "heading", text: "Адреса сторон и их иные реквизиты:" },
+      { type: "p", text: "Адреса сторон и их иные реквизиты:" },
+      { type: "space" },
       { type: "p", text: "Продавец:" },
+      { type: "space" },
       { type: "p", text: dash(d.executorShort, "ООО «Сканди Моторс»") },
       { type: "p", text: `УНП:${dash(d.executorUnp, "193866357")}` },
-      { type: "p", text: dash(d.executorAddress, "г. Минск, ул. Скрыганова, дом 6, помещение 7.") },
+      { type: "p", text: address.endsWith(".") ? address : `${address}.` },
       { type: "p", text: dash(d.executorEmail, "scandimotorsby@gmail.com") },
       { type: "p", text: `Тел: ${dash(d.executorPhone, "+375336987799")}` },
+      { type: "space" },
       { type: "p", text: "Банковские реквизиты:" },
       { type: "p", text: `Р/c ${dash(d.executorAccount, "BY58 ALFA 3012 2G91 3900 1027 0000")} в BYN` },
-      { type: "p", text: dash(d.executorBank, "ЗАО «АЛЬФА-БАНК», 220013, г. Минск, ул. Сурганова, 43-47") },
+      { type: "p", text: "ЗАО «АЛЬФА-БАНК»." },
+      { type: "p", text: "220013 Минск, ул. Сурганова, 43-47." },
       {
         type: "p",
         text: `СВИФТ - ${dash(d.executorSwift, "ALFABY2X")}, УНП ${dash(d.executorBankUnp, "101541947")}, ОКПО ${dash(d.executorOkpo, "37526626")}.`,
       },
+      { type: "space" },
       { type: "p", text: "Покупатель:" },
+      { type: "space" },
       { type: "p", text: buyerName },
-      { type: "p", text: dash(d.clientAddress, "________________") },
+      { type: "p", text: buyerAddressLine },
       { type: "p", text: buyerPassport },
       ...(d.clientType === "legal" ? [] : [{ type: "p", text: `ID ${dash(d.personalNumber, "________________")}` }]),
+      { type: "space" },
+      { type: "p", text: `__________________________/ ${dash(d.executorDirectorShort, "Герасимец М.С.")}` },
+      { type: "p", text: `_____________________ / ${buyerShort}` },
     ],
-    signatures: signs(d),
+    signatures: null,
   };
 }
 
