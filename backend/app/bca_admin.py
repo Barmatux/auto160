@@ -268,17 +268,29 @@ def build_public_lot_url(
     return "https://ee.bca-europe.com/Lot?" + urlencode(pairs)
 
 
+def _catalog_lot_id_for_lot(lot) -> str:
+    raw_detail = getattr(lot, "lot_detail", None)
+    detail = raw_detail if isinstance(raw_detail, dict) else {}
+    from_detail = str(detail.get("catalog_lot_id") or "").strip()
+    stored = str(getattr(lot, "lot_id", "") or "").strip()
+    return stored if stored.isdigit() and int(stored) > 0 else from_detail
+
+
 def resolved_public_lot_url(lot, auction) -> str:
     """Stored lot_url when valid, otherwise rebuild from vehicle and catalogue ids."""
-    stored = canonical_peep_lot_url(lot.lot_url) if lot.lot_url else ""
+    raw_detail = getattr(lot, "lot_detail", None)
+    detail = raw_detail if isinstance(raw_detail, dict) else {}
+    view_url = str(detail.get("view_lot_url") or "").strip()
+    stored_raw = (lot.lot_url or view_url or "").strip()
+    stored = canonical_peep_lot_url(stored_raw) if stored_raw else ""
     if public_lot_url_ok(stored):
         return stored
     built = build_public_lot_url(
         vehicle_id=lot.vehicle_id,
-        lot_id=lot.lot_id,
+        lot_id=_catalog_lot_id_for_lot(lot),
         sale_id=getattr(auction, "sale_id", "") or "",
         registration=lot.registration,
-        stored_url=lot.lot_url,
+        stored_url=stored_raw,
     )
     built = canonical_peep_lot_url(built)
     return built if public_lot_url_ok(built) else ""
@@ -612,19 +624,26 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
         lot.bid_now = str(item.get("bid_now") or "")[:80]
         lot.buy_now = str(item.get("buy_now") or "")[:80]
         detail = item.get("lot_detail")
-        if isinstance(detail, dict) and detail:
-            lot.lot_detail = detail
-        raw_lot_url = str(item.get("url") or "")
+        detail_dict = dict(detail) if isinstance(detail, dict) else {}
+        view_lot_url = str(item.get("view_lot_url") or "").strip()
+        if view_lot_url:
+            detail_dict["view_lot_url"] = view_lot_url
+        if detail_dict:
+            lot.lot_detail = detail_dict
+        catalog_from_detail = str(detail_dict.get("catalog_lot_id") or "").strip()
+        incoming_lot_id = str(item.get("lot_id") or catalog_from_detail or "").strip()
+        raw_lot_url = str(item.get("url") or view_lot_url or "")
         if not public_lot_url_ok(canonical_peep_lot_url(raw_lot_url)):
             raw_lot_url = build_public_lot_url(
                 vehicle_id=vehicle_id,
-                lot_id=str(item.get("lot_id") or ""),
+                lot_id=incoming_lot_id,
                 sale_id=sale_id,
                 registration=str(item.get("registration") or ""),
                 stored_url=raw_lot_url,
             )
         lot.lot_url = canonical_peep_lot_url(raw_lot_url) if raw_lot_url else ""
-        lot.lot_id = str(item.get("lot_id") or "")[:32]
+        if incoming_lot_id:
+            lot.lot_id = incoming_lot_id[:32]
         lot.vin = str(item.get("vin") or "")[:32]
         lot.registration = str(item.get("registration") or "")[:32]
         lot.mileage_km = corrected_mileage(item.get("mileage_km"))
