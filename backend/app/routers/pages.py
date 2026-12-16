@@ -5421,12 +5421,47 @@ def admin_archived_listings_page(
     return templates.TemplateResponse(request, "admin_archived_listings.html", context)
 
 
+def _auction_list_url(
+    *,
+    country: str = "",
+    q: str = "",
+    make: str = "",
+    model: str = "",
+    phase: str = "",
+    page: int = 1,
+) -> str:
+    pairs: list[tuple[str, str]] = []
+    country_code = (country or "").strip().upper()
+    if country_code:
+        pairs.append(("country", country_code))
+    query_text = (q or "").strip()
+    if query_text:
+        pairs.append(("q", query_text))
+    make_text = (make or "").strip()
+    if make_text:
+        pairs.append(("make", make_text))
+    model_text = (model or "").strip()
+    if make_text and model_text:
+        pairs.append(("model", model_text))
+    phase_text = (phase or "").strip().lower()
+    if phase_text in {"upcoming", "live"}:
+        pairs.append(("phase", phase_text))
+    if int(page or 1) > 1:
+        pairs.append(("page", str(int(page))))
+    query = urlencode(pairs)
+    return "/auctions" + (f"?{query}" if query else "")
+
+
 @router.get("/auctions")
 @router.get("/admin/auctions")
 def admin_auctions_page(
     request: Request,
     country: str = Query(default=""),
     q: str = Query(default=""),
+    make: str = Query(default=""),
+    model: str = Query(default=""),
+    phase: str = Query(default=""),
+    page: int = Query(default=1, ge=1),
     db: Session = Depends(get_db),
 ):
     if request.url.path.startswith("/admin/"):
@@ -5435,7 +5470,28 @@ def admin_auctions_page(
 
     from app.bca_admin import auction_admin_view
 
-    view = auction_admin_view(db, country=country, q=q)
+    view = auction_admin_view(
+        db,
+        country=country,
+        q=q,
+        make=make,
+        model=model,
+        phase=phase,
+        page=page,
+    )
+    if page > view["page"] and view["total"]:
+        return RedirectResponse(
+            url=_auction_list_url(
+                country=country,
+                q=q,
+                make=make,
+                model=model,
+                phase=phase,
+                page=view["page"],
+            ),
+            status_code=302,
+        )
+
     context = _template_context(request, current_user)
     context.update(
         {
@@ -5446,6 +5502,63 @@ def admin_auctions_page(
             "auction_countries": view["countries"],
             "auction_country": (country or "").strip().upper(),
             "auction_q": q.strip(),
+            "auction_make": view["make"],
+            "auction_model": view["model"],
+            "auction_phase": view["phase"],
+            "auction_makes": view["makes"],
+            "auction_models": view["models"],
+            "auction_models_by_make": view["models_by_make"],
+            "auction_page": view["page"],
+            "auction_total_pages": view["total_pages"],
+            "auction_has_prev": view["page"] > 1,
+            "auction_has_next": view["page"] < view["total_pages"],
+            "auction_prev_url": _auction_list_url(
+                country=country,
+                q=q,
+                make=make,
+                model=model,
+                phase=phase,
+                page=view["page"] - 1,
+            )
+            if view["page"] > 1
+            else None,
+            "auction_next_url": _auction_list_url(
+                country=country,
+                q=q,
+                make=make,
+                model=model,
+                phase=phase,
+                page=view["page"] + 1,
+            )
+            if view["page"] < view["total_pages"]
+            else None,
+            "auction_reset_url": _auction_list_url(
+                country=country, q="", make="", model="", phase="", page=1
+            ),
+            "auction_all_countries_url": _auction_list_url(
+                country="",
+                q=q,
+                make=make,
+                model=model,
+                phase=phase,
+                page=1,
+            ),
+            "auction_country_links": [
+                {
+                    "code": item["code"],
+                    "label": item["label"],
+                    "count": item["count"],
+                    "url": _auction_list_url(
+                        country=item["code"],
+                        q=q,
+                        make=make,
+                        model=model,
+                        phase=phase,
+                        page=1,
+                    ),
+                }
+                for item in view["countries"]
+            ],
         }
     )
     return templates.TemplateResponse(request, "admin_auctions.html", context)
