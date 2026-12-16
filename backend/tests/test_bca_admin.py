@@ -1,4 +1,7 @@
+from types import SimpleNamespace
+
 from app.bca_admin import (
+    _lot_row,
     _parse_sync_utc,
     canonical_peep_lot_url,
     corrected_mileage,
@@ -40,6 +43,36 @@ def test_parse_sync_utc_from_bca_iso():
     parsed = _parse_sync_utc("2026-11-26T13:30:00Z")
     assert parsed is not None
     assert format_auction_start(parsed) == "26.11.2026 13:30 UTC"
+    end = _parse_sync_utc("2026-11-26T18:00:00+00:00")
+    assert end is not None
+    assert format_auction_start(end) == "26.11.2026 18:00 UTC"
+
+
+def test_lot_row_includes_auction_end_time():
+    from datetime import datetime
+
+    lot = SimpleNamespace(
+        id=1,
+        headline="BMW 320",
+        registration_date="2020",
+        mileage_km=50_000,
+        fuel_type="Diesel",
+        vehicle_location="Berlin",
+        image_url="",
+        photo_urls=None,
+        lot_url="",
+        condition_report_url="",
+        vin="",
+    )
+    auction = SimpleNamespace(
+        country="DE",
+        name="Sale A",
+        starts_at=datetime(2026, 11, 26, 13, 30),
+        ends_at=datetime(2026, 11, 26, 18, 0),
+    )
+    row = _lot_row(lot, auction)
+    assert row["auction_starts_at"] == "26.11.2026 13:30 UTC"
+    assert row["auction_ends_at"] == "26.11.2026 18:00 UTC"
 
 
 def test_canonical_peep_lot_url_adds_page_and_encodes_bq():

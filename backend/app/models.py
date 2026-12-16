@@ -890,6 +890,7 @@ class BcaAuction(Base):
     channel: Mapped[str] = mapped_column(String(40), default="")
     location: Mapped[str] = mapped_column(String(160), default="")
     starts_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True)
     catalogue_url: Mapped[str] = mapped_column(Text, default="")
     section_url: Mapped[str] = mapped_column(Text, default="")
     lot_count: Mapped[int] = mapped_column(Integer, default=0)
