@@ -90,6 +90,20 @@ def test_build_public_lot_url_from_vehicle_and_lot_id():
     assert public_lot_url_ok(url)
 
 
+def test_resolved_public_lot_url_uses_catalog_lot_id_from_detail():
+    lot = SimpleNamespace(
+        vehicle_id="6a59e1bb-4df9-f111-9509-005056b54cb8",
+        lot_id="",
+        registration="0116971649",
+        lot_url="",
+        lot_detail={"catalog_lot_id": "24186444"},
+    )
+    auction = SimpleNamespace(sale_id="c3501219-972a-4785-9775-3fea7d41e8fb")
+    url = resolved_public_lot_url(lot, auction)
+    assert "id=24186444" in url
+    assert public_lot_url_ok(url)
+
+
 def test_resolved_public_lot_url_rebuilds_when_stored_buyer_gateway():
     lot = SimpleNamespace(
         vehicle_id="95331246-3c38-44cb-90e4-9dba519304c5",
