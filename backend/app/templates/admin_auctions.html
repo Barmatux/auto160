@@ -7,8 +7,8 @@
 <section class="admin-stats-grid">
   <article class="admin-stat-card">
     <div class="label">Объявлений</div>
-    <div class="value">{{ auction_lot_total }}</div>
-    <div class="sub">в выборке по фильтрам {{ auction_shown }}</div>
+    <div class="value">{{ auction_shown }}</div>
+    <div class="sub">{% if auction_filters_active %}всего в каталоге {{ auction_catalog_total }}{% else %}показано на странице {{ auction_rows|length }}{% endif %}</div>
   </article>
   <article class="admin-stat-card">
     <div class="label">Аукционов</div>
@@ -77,6 +77,8 @@
       <th>Топливо</th>
       <th>Страна</th>
       <th>Аукцион</th>
+      <th>Начало</th>
+      <th>Окончание</th>
       <th>Где стоит</th>
       <th></th>
     </tr>
@@ -97,14 +99,9 @@
         <td>{% if row.mileage is not none %}{{ "{:,}".format(row.mileage).replace(",", " ") }} км{% else %}—{% endif %}</td>
         <td>{{ row.fuel or "—" }}</td>
         <td>{{ row.country }}</td>
-        <td>
-          <div>{{ row.auction_name }}</div>
-          {% if row.auction_starts_at or row.auction_ends_at %}
-            <div class="hint">
-              {% if row.auction_starts_at %}с {{ row.auction_starts_at }}{% endif %}{% if row.auction_starts_at and row.auction_ends_at %} · {% endif %}{% if row.auction_ends_at %}до {{ row.auction_ends_at }}{% endif %}
-            </div>
-          {% endif %}
-        </td>
+        <td>{{ row.auction_name }}</td>
+        <td>{% if row.auction_starts_at %}{{ row.auction_starts_at }}{% else %}—{% endif %}</td>
+        <td>{% if row.auction_ends_at %}{{ row.auction_ends_at }}{% else %}—{% endif %}</td>
         <td>{{ row.city }}</td>
         <td>
           <div class="actions-row">
