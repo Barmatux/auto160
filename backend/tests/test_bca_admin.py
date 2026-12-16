@@ -1,8 +1,17 @@
 from types import SimpleNamespace
 
+from datetime import datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
 from app.bca_admin import (
+    AUCTION_PHASE_LIVE,
+    AUCTION_PHASE_UPCOMING,
     _lot_row,
     _parse_sync_utc,
+    auction_admin_view,
     canonical_peep_lot_url,
     corrected_mileage,
     country_label,
@@ -11,8 +20,11 @@ from app.bca_admin import (
     merge_detail_specs,
     fuel_label,
     media_download_url,
+    normalize_auction_phase,
     public_lot_url_ok,
 )
+from app.models import BcaAuction, BcaLot
+from app.routers.pages import _auction_list_url
 
 
 def test_corrected_mileage_drops_trailing_decimal_zero():
@@ -99,6 +111,101 @@ def test_public_lot_url_ok_rejects_broken_peep_links():
     assert public_lot_url_ok(ok)
     assert not public_lot_url_ok(bad)
     assert not public_lot_url_ok("https://ee.bca-europe.com/Lot?id=1&SourceSystem=BuyerGateway")
+
+
+def test_normalize_auction_phase():
+    assert normalize_auction_phase("upcoming") == AUCTION_PHASE_UPCOMING
+    assert normalize_auction_phase(" LIVE ") == AUCTION_PHASE_LIVE
+    assert normalize_auction_phase("ended") == ""
+
+
+def test_auction_list_url_preserves_filters():
+    url = _auction_list_url(
+        country="de",
+        q="bmw",
+        make="BMW",
+        model="320",
+        phase="live",
+        page=2,
+    )
+    assert "country=DE" in url
+    assert "make=BMW" in url
+    assert "model=320" in url
+    assert "phase=live" in url
+    assert "page=2" in url
+
+
+@pytest.fixture()
+def bca_db():
+    engine = create_engine("sqlite://")
+    for model in (BcaAuction, BcaLot):
+        model.__table__.create(engine)
+    session = sessionmaker(bind=engine)()
+    yield session
+    session.close()
+
+
+def _seed_auction_lots(session):
+    now = datetime(2026, 6, 1, 12, 0)
+    upcoming = BcaAuction(
+        sale_id="upcoming",
+        name="Future sale",
+        country="DE",
+        starts_at=now + timedelta(days=2),
+        ends_at=now + timedelta(days=2, hours=5),
+    )
+    live = BcaAuction(
+        sale_id="live",
+        name="Live sale",
+        country="DE",
+        starts_at=now - timedelta(hours=1),
+        ends_at=now + timedelta(hours=4),
+    )
+    ended = BcaAuction(
+        sale_id="ended",
+        name="Ended sale",
+        country="FR",
+        starts_at=now - timedelta(days=2),
+        ends_at=now - timedelta(hours=1),
+    )
+    session.add_all([upcoming, live, ended])
+    session.flush()
+    session.add_all(
+        [
+            BcaLot(vehicle_id="bmw-up", auction_id=upcoming.id, make="BMW", model="X5", headline="BMW X5"),
+            BcaLot(vehicle_id="bmw-live", auction_id=live.id, make="BMW", model="320", headline="BMW 320"),
+            BcaLot(vehicle_id="audi-live", auction_id=live.id, make="Audi", model="A4", headline="Audi A4"),
+            BcaLot(vehicle_id="bmw-end", auction_id=ended.id, make="BMW", model="320", headline="BMW 320 old"),
+        ]
+    )
+    session.commit()
+    return now
+
+
+def test_auction_admin_view_filters_make_and_phase(bca_db):
+    now = _seed_auction_lots(bca_db)
+
+    upcoming_bmw = auction_admin_view(
+        bca_db, make="BMW", phase=AUCTION_PHASE_UPCOMING, page=1, per_page=10, now=now
+    )
+    assert upcoming_bmw["total"] == 1
+    assert upcoming_bmw["rows"][0]["headline"] == "BMW X5"
+
+    live_bmw = auction_admin_view(
+        bca_db, make="BMW", phase=AUCTION_PHASE_LIVE, page=1, per_page=10, now=now
+    )
+    assert live_bmw["total"] == 1
+    assert live_bmw["rows"][0]["headline"] == "BMW 320"
+
+    all_bmw = auction_admin_view(bca_db, make="BMW", page=1, per_page=10)
+    assert all_bmw["total"] == 3
+
+    bmw_320 = auction_admin_view(bca_db, make="BMW", model="320", page=1, per_page=10, now=now)
+    assert bmw_320["total"] == 2
+
+    paged = auction_admin_view(bca_db, make="BMW", page=2, per_page=1)
+    assert paged["total"] == 3
+    assert len(paged["rows"]) == 1
 
 
 def test_media_download_url_points_at_our_bucket():

@@ -157,12 +157,92 @@ def public_lot_url_ok(url: str) -> bool:
     return True
 
 
-def auction_admin_view(db, *, country: str = "", q: str = "") -> dict:
+AUCTION_PHASE_UPCOMING = "upcoming"
+AUCTION_PHASE_LIVE = "live"
+_AUCTION_PHASES = frozenset({AUCTION_PHASE_UPCOMING, AUCTION_PHASE_LIVE})
+AUCTION_PAGE_SIZE = 48
+
+
+def normalize_auction_phase(value: str) -> str:
+    phase = (value or "").strip().lower()
+    return phase if phase in _AUCTION_PHASES else ""
+
+
+def apply_auction_phase_filter(lots_query, phase: str, *, now: datetime | None = None):
+    """Filter by parent sale timing (naive UTC datetimes).
+
+    upcoming — starts_at is set and in the future.
+    live — not ended (ends_at null or future) and not upcoming (start null or already started).
+    """
+    from sqlalchemy import and_, or_
+
+    from app.models import BcaAuction
+
+    phase = normalize_auction_phase(phase)
+    if not phase:
+        return lots_query
+    moment = now or datetime.utcnow()
+    if phase == AUCTION_PHASE_UPCOMING:
+        return lots_query.filter(BcaAuction.starts_at > moment)
+    live_open = and_(
+        or_(BcaAuction.ends_at.is_(None), BcaAuction.ends_at > moment),
+        or_(BcaAuction.starts_at.is_(None), BcaAuction.starts_at <= moment),
+    )
+    return lots_query.filter(live_open)
+
+
+def auction_make_model_options(db, *, country: str = "") -> tuple[list[str], dict[str, list[str]]]:
+    from app.models import BcaAuction, BcaLot
+
+    country_code = (country or "").strip().upper()
+    pairs_query = (
+        db.query(BcaLot.make, BcaLot.model)
+        .join(BcaAuction, BcaLot.auction_id == BcaAuction.id)
+        .filter(BcaLot.make != "")
+    )
+    if country_code:
+        pairs_query = pairs_query.filter(BcaAuction.country == country_code)
+    pairs = pairs_query.distinct().all()
+    model_map: dict[str, set[str]] = {}
+    for make, model in pairs:
+        key = (make or "").strip()
+        if not key:
+            continue
+        model_map.setdefault(key, set())
+        model_text = (model or "").strip()
+        if model_text:
+            model_map[key].add(model_text)
+    makes = sorted(model_map.keys(), key=lambda item: item.casefold())
+    models_by_make = {
+        make: sorted(models, key=lambda item: item.casefold()) for make, models in model_map.items()
+    }
+    return makes, models_by_make
+
+
+def auction_admin_view(
+    db,
+    *,
+    country: str = "",
+    q: str = "",
+    make: str = "",
+    model: str = "",
+    phase: str = "",
+    page: int = 1,
+    per_page: int = AUCTION_PAGE_SIZE,
+    now: datetime | None = None,
+) -> dict:
     from sqlalchemy import func, or_
 
     from app.models import BcaAuction, BcaLot
+
     country_code = (country or "").strip().upper()
     query_text = (q or "").strip()
+    make_filter = (make or "").strip()
+    model_filter = (model or "").strip()
+    phase_filter = normalize_auction_phase(phase)
+    page = max(1, int(page or 1))
+    per_page = max(1, min(int(per_page or AUCTION_PAGE_SIZE), 200))
+
     counts = (
         db.query(BcaAuction.country, func.count(BcaLot.id))
         .join(BcaLot, BcaLot.auction_id == BcaAuction.id)
@@ -174,9 +254,16 @@ def auction_admin_view(db, *, country: str = "", q: str = "") -> dict:
         {"code": code or "", "label": country_label(code or ""), "count": count}
         for code, count in counts
     ]
+    makes, models_by_make = auction_make_model_options(db, country=country_code)
+
     lots_query = db.query(BcaLot, BcaAuction).join(BcaAuction, BcaLot.auction_id == BcaAuction.id)
     if country_code:
         lots_query = lots_query.filter(BcaAuction.country == country_code)
+    if make_filter:
+        lots_query = lots_query.filter(func.lower(BcaLot.make) == make_filter.casefold())
+    if model_filter:
+        lots_query = lots_query.filter(func.lower(BcaLot.model) == model_filter.casefold())
+    lots_query = apply_auction_phase_filter(lots_query, phase_filter, now=now)
     if query_text:
         like = f"%{query_text}%"
         lots_query = lots_query.filter(
@@ -187,17 +274,32 @@ def auction_admin_view(db, *, country: str = "", q: str = "") -> dict:
                 BcaLot.vehicle_location.ilike(like),
             )
         )
-    pairs = lots_query.order_by(BcaAuction.country, BcaAuction.name, BcaLot.headline, BcaLot.id).all()
-    rows = []
-    for lot, auction in pairs:
-        rows.append(_lot_row(lot, auction))
+    filtered_total = lots_query.count()
+    total_pages = max(1, (filtered_total + per_page - 1) // per_page)
+    if page > total_pages and filtered_total:
+        page = total_pages
+
+    order = (BcaAuction.country, BcaAuction.name, BcaLot.headline, BcaLot.id)
+    pairs = (
+        lots_query.order_by(*order).offset((page - 1) * per_page).limit(per_page).all()
+    )
+    rows = [_lot_row(lot, auction) for lot, auction in pairs]
     auction_ids = {auction.id for _, auction in pairs}
     return {
         "rows": rows,
-        "total": len(rows),
+        "total": filtered_total,
+        "page": page,
+        "per_page": per_page,
+        "total_pages": total_pages,
         "auction_count": len(auction_ids),
         "countries": countries,
         "lot_total": sum(item["count"] for item in countries),
+        "makes": makes,
+        "models_by_make": models_by_make,
+        "models": models_by_make.get(make_filter, []) if make_filter else [],
+        "make": make_filter,
+        "model": model_filter if make_filter else "",
+        "phase": phase_filter,
     }
 
 

@@ -8,35 +8,63 @@
   <article class="admin-stat-card">
     <div class="label">Объявлений</div>
     <div class="value">{{ auction_lot_total }}</div>
-    <div class="sub">в выбранной выборке {{ auction_shown }}</div>
+    <div class="sub">в выборке по фильтрам {{ auction_shown }}</div>
   </article>
   <article class="admin-stat-card">
     <div class="label">Аукционов</div>
     <div class="value">{{ auction_count }}</div>
-    <div class="sub">в этой выборке</div>
+    <div class="sub">на этой странице</div>
   </article>
 </section>
 
 <div class="actions-row">
-  <a class="btn-link{% if not auction_country %} active{% endif %}" href="/auctions">Все</a>
-  {% for item in auction_countries %}
-    <a class="btn-link{% if auction_country == item.code %} active{% endif %}" href="/auctions?country={{ item.code }}">{{ item.label }} · {{ item.count }}</a>
+  <a class="btn-link{% if not auction_country %} active{% endif %}" href="{{ auction_all_countries_url }}">Все</a>
+  {% for item in auction_country_links %}
+    <a class="btn-link{% if auction_country == item.code %} active{% endif %}" href="{{ item.url }}">{{ item.label }} · {{ item.count }}</a>
   {% endfor %}
 </div>
 
-<form class="filters filters-inline" method="get" action="/auctions">
+<form class="filters filters-inline" method="get" action="/auctions" id="auction-filters-form">
   {% if auction_country %}
     <input type="hidden" name="country" value="{{ auction_country }}" />
   {% endif %}
+  <label>
+    Марка
+    <select name="make" id="auction-make-select">
+      <option value="">Все марки</option>
+      {% for item in auction_makes %}
+        <option value="{{ item }}"{% if auction_make == item %} selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Модель
+    <select name="model" id="auction-model-select"{% if not auction_make %} disabled{% endif %}>
+      <option value="">Все модели</option>
+      {% for item in auction_models %}
+        <option value="{{ item }}"{% if auction_model == item %} selected{% endif %}>{{ item }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>
+    Когда
+    <select name="phase">
+      <option value="">Все периоды</option>
+      <option value="upcoming"{% if auction_phase == 'upcoming' %} selected{% endif %}>Будущие (ещё не начались)</option>
+      <option value="live"{% if auction_phase == 'live' %} selected{% endif %}>Идут сейчас</option>
+    </select>
+  </label>
   <label>
     Поиск
     <input type="search" name="q" value="{{ auction_q }}" placeholder="Mercedes, Франция, VIN" />
   </label>
   <button type="submit">Найти</button>
-  {% if auction_q %}
-    <a class="page-link" href="/auctions{% if auction_country %}?country={{ auction_country }}{% endif %}">Сбросить</a>
+  {% if auction_q or auction_make or auction_model or auction_phase %}
+    <a class="page-link" href="{{ auction_reset_url }}">Сбросить</a>
   {% endif %}
 </form>
+
+<p class="hint">Фильтр «Будущие» — у аукциона указано начало и оно позже текущего момента (UTC). «Идут сейчас» — торги уже начались или дата начала неизвестна, и окончание ещё не наступило (или не указано).</p>
 
 {% if auction_rows %}
 <table class="users-table admin-auctions-table">
@@ -93,7 +121,62 @@
     {% endfor %}
   </tbody>
 </table>
-{% else %}
-<p class="hint">Пока нет загруженных аукционных объявлений.</p>
+
+{% if auction_total_pages > 1 %}
+<nav class="pagination" aria-label="Страницы аукционов">
+  {% if auction_has_prev %}
+    <a class="page-link" href="{{ auction_prev_url }}">← Назад</a>
+  {% else %}
+    <span class="page-link disabled">← Назад</span>
+  {% endif %}
+  <span class="page-link">Стр. {{ auction_page }} из {{ auction_total_pages }}</span>
+  {% if auction_has_next %}
+    <a class="page-link" href="{{ auction_next_url }}">Вперед →</a>
+  {% else %}
+    <span class="page-link disabled">Вперед →</span>
+  {% endif %}
+</nav>
 {% endif %}
+{% else %}
+<p class="hint">По этим фильтрам объявлений нет.</p>
+{% endif %}
+
+<script id="auction-models-data" type="application/json">{{ auction_models_by_make | tojson }}</script>
+<script>
+(function () {
+  var makeSelect = document.getElementById("auction-make-select");
+  var modelSelect = document.getElementById("auction-model-select");
+  var dataEl = document.getElementById("auction-models-data");
+  if (!makeSelect || !modelSelect || !dataEl) return;
+  var modelMap = {};
+  try {
+    modelMap = JSON.parse(dataEl.textContent || "{}");
+  } catch (e) {
+    modelMap = {};
+  }
+  var selectedModel = {{ auction_model | tojson }};
+  function fillModels(make) {
+    modelSelect.innerHTML = "";
+    var empty = document.createElement("option");
+    empty.value = "";
+    empty.textContent = "Все модели";
+    modelSelect.appendChild(empty);
+    var list = make ? (modelMap[make] || []) : [];
+    list.forEach(function (name) {
+      var opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      if (name === selectedModel) opt.selected = true;
+      modelSelect.appendChild(opt);
+    });
+    modelSelect.disabled = !make;
+    if (!make) selectedModel = "";
+  }
+  makeSelect.addEventListener("change", function () {
+    selectedModel = "";
+    fillModels(makeSelect.value);
+  });
+  fillModels(makeSelect.value);
+})();
+</script>
 {% endblock %}
