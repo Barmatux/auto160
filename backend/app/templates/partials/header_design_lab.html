@@ -44,6 +44,9 @@
       </div>
 
       <div class="site-topline-end">
+        {% if company_phone %}
+          <a class="site-topline-phone" href="tel:{{ company_phone | replace(' ', '') | replace('-', '') }}">{{ company_phone }}</a>
+        {% endif %}
         {% if design_lab_messengers %}
           <div class="header-messengers site-topline-messengers" aria-label="Мессенджеры">
             {% for m in design_lab_messengers %}

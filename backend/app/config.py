@@ -80,9 +80,9 @@ class Settings(BaseSettings):
     email_verify_token_hours: int = 24
     # Public contacts (shown on site / in privacy policy). Empty = hidden.
     company_email: str = ""
-    company_phone: str = ""
-    # Digits only, international without "+", e.g. 375291234567. Empty hides WhatsApp.
-    whatsapp_phone: str = ""
+    company_phone: str = "+375 33 33 66 777"
+    # Digits only, international without "+". Empty hides WhatsApp.
+    whatsapp_phone: str = "375333366777"
     # New-lead alerts for managers. Empty token/chat = Telegram alerts off.
     telegram_bot_token: str = ""
     lead_telegram_chat_id: str = ""

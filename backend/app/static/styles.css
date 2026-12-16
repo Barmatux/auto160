@@ -163,6 +163,21 @@ body {
   min-height: 24px;
 }
 
+.site-topline-phone {
+  color: #f8fafc;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.site-topline-phone:hover,
+.site-topline-phone:focus-visible {
+  color: #7dd3fc;
+}
+
 .site-topline-link {
   color: #e2e8f0;
   text-decoration: none;
@@ -707,6 +722,10 @@ body.theme-admin.theme-admin-light.design-lab .inspection-verdict-card.is-red .i
   .site-topline-logout-desktop,
   .site-cabinet-btn--desktop {
     display: none !important;
+  }
+
+  .site-topline-phone {
+    font-size: 12px;
   }
 
   .site-topline-messengers {
