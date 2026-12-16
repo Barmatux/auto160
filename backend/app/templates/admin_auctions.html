@@ -69,7 +69,14 @@
         <td>{% if row.mileage is not none %}{{ "{:,}".format(row.mileage).replace(",", " ") }} км{% else %}—{% endif %}</td>
         <td>{{ row.fuel or "—" }}</td>
         <td>{{ row.country }}</td>
-        <td>{{ row.auction_name }}</td>
+        <td>
+          <div>{{ row.auction_name }}</div>
+          {% if row.auction_starts_at or row.auction_ends_at %}
+            <div class="hint">
+              {% if row.auction_starts_at %}с {{ row.auction_starts_at }}{% endif %}{% if row.auction_starts_at and row.auction_ends_at %} · {% endif %}{% if row.auction_ends_at %}до {{ row.auction_ends_at }}{% endif %}
+            </div>
+          {% endif %}
+        </td>
         <td>{{ row.city }}</td>
         <td>
           <div class="actions-row">

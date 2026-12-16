@@ -227,6 +227,7 @@ def auction_lot_view(db, lot_id: int) -> dict | None:
             ("Страна", row["country"] if row["country"] != "—" else ""),
             ("Аукцион", row["auction_name"] if row["auction_name"] != "—" else ""),
             ("Начало торгов", row.get("auction_starts_at") or ""),
+            ("Окончание торгов", row.get("auction_ends_at") or ""),
             ("Номер лота", lot.lot_number or ""),
             ("Мощность", _power_text(lot.power_kw, lot.power_ps)),
             ("Комплектация", lot.derivative or ""),
@@ -266,6 +267,7 @@ def _lot_row(lot, auction) -> dict:
         "country_code": auction.country or "",
         "auction_name": auction.name or "—",
         "auction_starts_at": format_auction_start(auction.starts_at),
+        "auction_ends_at": format_auction_start(auction.ends_at),
         "photo_url": lot.image_url or "",
         "photos": [url for url in (lot.photo_urls or []) if url] or ([lot.image_url] if lot.image_url else []),
         "lot_url": (
@@ -332,6 +334,9 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
             parsed_start = _parse_sync_utc(item.get("sale_starts_at"))
             if parsed_start is not None:
                 auction.starts_at = parsed_start
+            parsed_end = _parse_sync_utc(item.get("sale_ends_at"))
+            if parsed_end is not None:
+                auction.ends_at = parsed_end
             auction.last_seen_at = now
             db.flush()
             auctions[sale_id] = auction
