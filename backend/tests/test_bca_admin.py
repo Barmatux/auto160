@@ -13,6 +13,7 @@ from app.bca_admin import (
     _parse_sync_utc,
     auction_admin_view,
     auction_filters_active,
+    build_public_lot_url,
     canonical_peep_lot_url,
     corrected_mileage,
     country_label,
@@ -23,6 +24,7 @@ from app.bca_admin import (
     media_download_url,
     normalize_auction_phase,
     public_lot_url_ok,
+    resolved_public_lot_url,
     upsert_parsed_lots,
 )
 from app.models import BcaAuction, BcaLot
@@ -75,12 +77,41 @@ def test_auction_filters_active():
     assert not auction_filters_active(phase="nope")
 
 
+def test_build_public_lot_url_from_vehicle_and_lot_id():
+    url = build_public_lot_url(
+        vehicle_id="95331246-3c38-44cb-90e4-9dba519304c5",
+        lot_id="24186345",
+        sale_id="c3501219-972a-4785-9775-3fea7d41e8fb",
+        registration="AB12CDE",
+    )
+    assert "id=24186345" in url
+    assert "ItemId=95331246" in url
+    assert "SourceSystem=PEEP" in url
+    assert public_lot_url_ok(url)
+
+
+def test_resolved_public_lot_url_rebuilds_when_stored_buyer_gateway():
+    lot = SimpleNamespace(
+        vehicle_id="95331246-3c38-44cb-90e4-9dba519304c5",
+        lot_id="24186345",
+        registration="",
+        lot_url="https://ee.bca-europe.com/Lot?id=95331246-3c38-44cb-90e4-9dba519304c5&SourceSystem=BuyerGateway",
+    )
+    auction = SimpleNamespace(sale_id="c3501219-972a-4785-9775-3fea7d41e8fb")
+    url = resolved_public_lot_url(lot, auction)
+    assert "id=24186345" in url
+    assert public_lot_url_ok(url)
+
+
 def test_lot_row_includes_auction_end_time():
     from datetime import datetime
 
     lot = SimpleNamespace(
         id=1,
         headline="BMW 320",
+        vehicle_id="aaaa-bbbb-cccc",
+        lot_id="",
+        registration="",
         registration_date="2020",
         mileage_km=50_000,
         fuel_type="Diesel",
@@ -94,6 +125,7 @@ def test_lot_row_includes_auction_end_time():
     auction = SimpleNamespace(
         country="DE",
         name="Sale A",
+        sale_id="",
         starts_at=datetime(2026, 11, 26, 13, 30),
         ends_at=datetime(2026, 11, 26, 18, 0),
     )

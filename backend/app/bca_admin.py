@@ -182,6 +182,108 @@ def public_lot_url_ok(url: str) -> bool:
     return True
 
 
+def _lot_query_pairs(url: str) -> list[tuple[str, str]]:
+    parsed = urlparse(url.strip())
+    query = parse_qs(parsed.query, keep_blank_values=True)
+    return [(key, values[-1] if values else "") for key, values in query.items()]
+
+
+def _peep_lot_url_if_valid(url: str, vehicle_id: str) -> str:
+    """Reuse BCA's PEEP link when ItemId matches this vehicle."""
+    value = (url or "").strip()
+    if not value or "bca-europe.com" not in value:
+        return ""
+    query = parse_qs(urlparse(value).query, keep_blank_values=True)
+    if (query.get("SourceSystem") or [""])[-1].upper() != "PEEP":
+        return ""
+    item = (query.get("ItemId") or [""])[-1].strip()
+    lot_id = (query.get("id") or [""])[-1].strip()
+    if item.lower() != (vehicle_id or "").strip().lower() or not (lot_id.isdigit() and int(lot_id) > 0):
+        return ""
+    return "https://ee.bca-europe.com/Lot?" + urlencode(_lot_query_pairs(value))
+
+
+def _numeric_catalog_lot_id(*, vehicle_id: str, lot_id: str, view_lot_url: str) -> str:
+    """BCA sometimes sends LotId=0; ViewLotUrl may disagree with LotId."""
+    view = (view_lot_url or "").strip()
+    vid = (vehicle_id or "").strip()
+    if view and vid:
+        query = parse_qs(urlparse(view).query, keep_blank_values=True)
+        item = (query.get("ItemId") or [""])[-1].strip()
+        alt = (query.get("id") or [""])[-1].strip()
+        if item.lower() == vid.lower() and alt.isdigit() and int(alt) > 0:
+            return alt
+    lid = (lot_id or "").strip()
+    if lid.isdigit() and int(lid) > 0:
+        return lid
+    if view and "bca-europe.com" in view:
+        parsed = parse_qs(urlparse(view).query, keep_blank_values=True)
+        alt = (parsed.get("id") or [""])[-1].strip()
+        if alt.isdigit() and int(alt) > 0:
+            return alt
+    return ""
+
+
+def build_public_lot_url(
+    *,
+    vehicle_id: str,
+    lot_id: str = "",
+    sale_id: str = "",
+    registration: str = "",
+    stored_url: str = "",
+) -> str:
+    """Public PEEP lot page (same rules as scrape-platform export)."""
+    vid = (vehicle_id or "").strip()
+    direct = _peep_lot_url_if_valid(stored_url, vid) if vid else ""
+    if direct:
+        return direct
+    numeric_id = _numeric_catalog_lot_id(vehicle_id=vid, lot_id=lot_id, view_lot_url=stored_url)
+    if not numeric_id or not vid:
+        return (stored_url or "").strip()
+    pairs: list[tuple[str, str]] = [
+        ("id", numeric_id),
+        ("ItemId", vid),
+        ("q", ""),
+        ("sort", "LotNumber"),
+        ("missingMileage", "True"),
+        ("awaitingAppraisal", "True"),
+        ("page", "1"),
+        ("extraFiltersActive", "true"),
+        ("saleHeader", "true"),
+    ]
+    sid = (sale_id or "").strip()
+    if len(sid) >= 32 and "-" in sid:
+        pairs.insert(3, ("bq", f"saleid_exact:{sid}"))
+    reg = (registration or "").strip()
+    if reg:
+        pairs.append(("returnTo", reg))
+    pairs.extend(
+        [
+            ("promoAppliedSets", ""),
+            ("R", "15"),
+            ("SR", "10"),
+            ("SourceSystem", "PEEP"),
+        ]
+    )
+    return "https://ee.bca-europe.com/Lot?" + urlencode(pairs)
+
+
+def resolved_public_lot_url(lot, auction) -> str:
+    """Stored lot_url when valid, otherwise rebuild from vehicle and catalogue ids."""
+    stored = canonical_peep_lot_url(lot.lot_url) if lot.lot_url else ""
+    if public_lot_url_ok(stored):
+        return stored
+    built = build_public_lot_url(
+        vehicle_id=lot.vehicle_id,
+        lot_id=lot.lot_id,
+        sale_id=getattr(auction, "sale_id", "") or "",
+        registration=lot.registration,
+        stored_url=lot.lot_url,
+    )
+    built = canonical_peep_lot_url(built)
+    return built if public_lot_url_ok(built) else ""
+
+
 AUCTION_PHASE_UPCOMING = "upcoming"
 AUCTION_PHASE_LIVE = "live"
 _AUCTION_PHASES = frozenset({AUCTION_PHASE_UPCOMING, AUCTION_PHASE_LIVE})
@@ -423,11 +525,7 @@ def _lot_row(lot, auction) -> dict:
         "auction_ends_at": format_auction_start(auction.ends_at),
         "photo_url": lot.image_url or "",
         "photos": [url for url in (lot.photo_urls or []) if url] or ([lot.image_url] if lot.image_url else []),
-        "lot_url": (
-            canonical_peep_lot_url(lot.lot_url)
-            if public_lot_url_ok(lot.lot_url)
-            else ""
-        ),
+        "lot_url": resolved_public_lot_url(lot, auction),
         "download_url": download_url,
         "vin": lot.vin or "",
     }
@@ -517,6 +615,14 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
         if isinstance(detail, dict) and detail:
             lot.lot_detail = detail
         raw_lot_url = str(item.get("url") or "")
+        if not public_lot_url_ok(canonical_peep_lot_url(raw_lot_url)):
+            raw_lot_url = build_public_lot_url(
+                vehicle_id=vehicle_id,
+                lot_id=str(item.get("lot_id") or ""),
+                sale_id=sale_id,
+                registration=str(item.get("registration") or ""),
+                stored_url=raw_lot_url,
+            )
         lot.lot_url = canonical_peep_lot_url(raw_lot_url) if raw_lot_url else ""
         lot.lot_id = str(item.get("lot_id") or "")[:32]
         lot.vin = str(item.get("vin") or "")[:32]
