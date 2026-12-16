@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+
+_ASP_DATE = re.compile(r"/Date\((-?\d+)\)/")
 
 COUNTRY_LABELS = {
     "DE": "Германия",
@@ -35,10 +38,24 @@ def fuel_label(value: str) -> str:
     return text[:40]
 
 
-def _parse_sync_utc(value: str | None) -> datetime | None:
-    text = (value or "").strip()
+def _parse_sync_utc(value: str | int | float | None) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        if seconds > 10_000_000_000:
+            seconds /= 1000.0
+        return datetime.utcfromtimestamp(seconds)
+    text = str(value).strip()
     if not text:
         return None
+    asp = _ASP_DATE.search(text)
+    if asp:
+        return datetime.utcfromtimestamp(int(asp.group(1)) / 1000)
     if text.endswith("Z"):
         text = text[:-1] + "+00:00"
     try:
@@ -48,6 +65,14 @@ def _parse_sync_utc(value: str | None) -> datetime | None:
         return aware.astimezone(timezone.utc).replace(tzinfo=None)
     except ValueError:
         return None
+
+
+def _sale_time_from_item(item: dict, *keys: str) -> datetime | None:
+    for key in keys:
+        parsed = _parse_sync_utc(item.get(key))
+        if parsed is not None:
+            return parsed
+    return None
 
 
 def detail_spec_rows(lot_detail: dict | None) -> list[tuple[str, str]]:
@@ -168,6 +193,23 @@ def normalize_auction_phase(value: str) -> str:
     return phase if phase in _AUCTION_PHASES else ""
 
 
+def auction_filters_active(
+    *,
+    country: str = "",
+    q: str = "",
+    make: str = "",
+    model: str = "",
+    phase: str = "",
+) -> bool:
+    return bool(
+        (country or "").strip()
+        or (q or "").strip()
+        or (make or "").strip()
+        or (model or "").strip()
+        or normalize_auction_phase(phase)
+    )
+
+
 def apply_auction_phase_filter(lots_query, phase: str, *, now: datetime | None = None):
     """Filter by parent sale timing (naive UTC datetimes).
 
@@ -285,6 +327,14 @@ def auction_admin_view(
     )
     rows = [_lot_row(lot, auction) for lot, auction in pairs]
     auction_ids = {auction.id for _, auction in pairs}
+    catalog_total = sum(item["count"] for item in countries)
+    filters_active = auction_filters_active(
+        country=country_code,
+        q=query_text,
+        make=make_filter,
+        model=model_filter,
+        phase=phase_filter,
+    )
     return {
         "rows": rows,
         "total": filtered_total,
@@ -293,7 +343,8 @@ def auction_admin_view(
         "total_pages": total_pages,
         "auction_count": len(auction_ids),
         "countries": countries,
-        "lot_total": sum(item["count"] for item in countries),
+        "lot_total": catalog_total,
+        "filters_active": filters_active,
         "makes": makes,
         "models_by_make": models_by_make,
         "models": models_by_make.get(make_filter, []) if make_filter else [],
@@ -433,15 +484,15 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
             auction.sale_type = str(item.get("sale_type") or auction.sale_type or "")[:160]
             auction.channel = str(item.get("sale_channel") or auction.channel or "")[:40]
             auction.location = str(item.get("sale_location") or auction.location or "")[:160]
-            parsed_start = _parse_sync_utc(item.get("sale_starts_at"))
-            if parsed_start is not None:
-                auction.starts_at = parsed_start
-            parsed_end = _parse_sync_utc(item.get("sale_ends_at"))
-            if parsed_end is not None:
-                auction.ends_at = parsed_end
             auction.last_seen_at = now
             db.flush()
             auctions[sale_id] = auction
+        parsed_start = _sale_time_from_item(item, "sale_starts_at", "starts_at")
+        if parsed_start is not None:
+            auction.starts_at = parsed_start
+        parsed_end = _sale_time_from_item(item, "sale_ends_at", "ends_at")
+        if parsed_end is not None:
+            auction.ends_at = parsed_end
         lot = db.query(BcaLot).filter(BcaLot.vehicle_id == vehicle_id).one_or_none()
         if lot is None:
             lot = BcaLot(vehicle_id=vehicle_id[:64], auction_id=auction.id, first_seen_at=now)

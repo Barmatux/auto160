@@ -12,6 +12,7 @@ from app.bca_admin import (
     _lot_row,
     _parse_sync_utc,
     auction_admin_view,
+    auction_filters_active,
     canonical_peep_lot_url,
     corrected_mileage,
     country_label,
@@ -22,6 +23,7 @@ from app.bca_admin import (
     media_download_url,
     normalize_auction_phase,
     public_lot_url_ok,
+    upsert_parsed_lots,
 )
 from app.models import BcaAuction, BcaLot
 from app.routers.pages import _auction_list_url
@@ -58,6 +60,19 @@ def test_parse_sync_utc_from_bca_iso():
     end = _parse_sync_utc("2026-11-26T18:00:00+00:00")
     assert end is not None
     assert format_auction_start(end) == "26.11.2026 18:00 UTC"
+
+
+def test_parse_sync_utc_accepts_asp_date():
+    asp = _parse_sync_utc("/Date(1764163800000)/")
+    assert asp is not None
+    assert format_auction_start(asp) == "26.11.2025 13:30 UTC"
+
+
+def test_auction_filters_active():
+    assert not auction_filters_active()
+    assert auction_filters_active(make="BMW")
+    assert auction_filters_active(phase="upcoming")
+    assert not auction_filters_active(phase="nope")
 
 
 def test_lot_row_includes_auction_end_time():
@@ -182,6 +197,33 @@ def _seed_auction_lots(session):
     return now
 
 
+def test_upsert_parsed_lots_applies_sale_dates_on_every_item(bca_db):
+    sale_id = "sale-1"
+    items = [
+        {
+            "vehicle_id": "v1",
+            "sale_id": sale_id,
+            "auction_name": "Sale",
+            "country": "DE",
+            "title": "Car A",
+        },
+        {
+            "vehicle_id": "v2",
+            "sale_id": sale_id,
+            "auction_name": "Sale",
+            "country": "DE",
+            "title": "Car B",
+            "sale_starts_at": "2026-12-20T10:00:00Z",
+            "sale_ends_at": "2026-12-20T18:00:00Z",
+        },
+    ]
+    saved = upsert_parsed_lots(bca_db, items)
+    assert saved == 2
+    auction = bca_db.query(BcaAuction).filter(BcaAuction.sale_id == sale_id).one()
+    assert format_auction_start(auction.starts_at) == "20.12.2026 10:00 UTC"
+    assert format_auction_start(auction.ends_at) == "20.12.2026 18:00 UTC"
+
+
 def test_auction_admin_view_filters_make_and_phase(bca_db):
     now = _seed_auction_lots(bca_db)
 
@@ -206,6 +248,11 @@ def test_auction_admin_view_filters_make_and_phase(bca_db):
     paged = auction_admin_view(bca_db, make="BMW", page=2, per_page=1)
     assert paged["total"] == 3
     assert len(paged["rows"]) == 1
+
+    filtered = auction_admin_view(bca_db, make="BMW", page=1, per_page=10, now=now)
+    assert filtered["filters_active"] is True
+    assert filtered["total"] == 3
+    assert filtered["lot_total"] == 4
 
 
 def test_media_download_url_points_at_our_bucket():

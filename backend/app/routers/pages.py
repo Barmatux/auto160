@@ -5497,7 +5497,9 @@ def admin_auctions_page(
         {
             "auction_rows": view["rows"],
             "auction_shown": view["total"],
-            "auction_lot_total": view["lot_total"],
+            "auction_lot_total": view["total"],
+            "auction_catalog_total": view["lot_total"],
+            "auction_filters_active": view["filters_active"],
             "auction_count": view["auction_count"],
             "auction_countries": view["countries"],
             "auction_country": (country or "").strip().upper(),
