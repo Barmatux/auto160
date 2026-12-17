@@ -571,6 +571,45 @@ def _store_inspection_document(db, lot, auction, inspection: str) -> None:
     document.detail = ""
 
 
+def _backfill_auction_times_from_siblings(db) -> int:
+    """Copy known sale windows onto same-name auctions that only differ by sale_id."""
+    from app.models import BcaAuction
+
+    auctions = db.query(BcaAuction).all()
+    best: dict[tuple[str, str], BcaAuction] = {}
+    for auction in auctions:
+        name = (auction.name or "").strip()
+        if not name:
+            continue
+        key = ((auction.country or "").upper(), name)
+        if not auction.starts_at and not auction.ends_at:
+            continue
+        prev = best.get(key)
+        if prev is None:
+            best[key] = auction
+            continue
+        if auction.starts_at and not prev.starts_at:
+            best[key] = auction
+    updated = 0
+    for auction in auctions:
+        name = (auction.name or "").strip()
+        if not name:
+            continue
+        ref = best.get(((auction.country or "").upper(), name))
+        if ref is None or ref.id == auction.id:
+            continue
+        changed = False
+        if auction.starts_at is None and ref.starts_at is not None:
+            auction.starts_at = ref.starts_at
+            changed = True
+        if auction.ends_at is None and ref.ends_at is not None:
+            auction.ends_at = ref.ends_at
+            changed = True
+        if changed:
+            updated += 1
+    return updated
+
+
 def upsert_parsed_lots(db, items: list[dict]) -> int:
     from app.models import BcaAuction, BcaLot
     now = datetime.utcnow()
@@ -670,6 +709,7 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
         _store_inspection_document(db, lot, auction, inspection)
         saved += 1
     db.flush()
+    _backfill_auction_times_from_siblings(db)
     for auction in auctions.values():
         auction.lot_count = db.query(BcaLot).filter(BcaLot.auction_id == auction.id).count()
     return saved
