@@ -243,6 +243,32 @@ def _seed_auction_lots(session):
     return now
 
 
+def test_upsert_parsed_lots_backfills_auction_dates_from_sibling_sale_id(bca_db):
+    """Same auction name split across sale_ids gets dates from the sibling row."""
+    items = [
+        {
+            "vehicle_id": "v-dated",
+            "sale_id": "uuid-sale-a",
+            "auction_name": "BMW and MINI Used Car Selection",
+            "country": "BE",
+            "title": "BMW 116d",
+            "sale_starts_at": "2026-12-16T08:00:00Z",
+            "sale_ends_at": "2026-12-16T13:00:00Z",
+        },
+        {
+            "vehicle_id": "v-undated",
+            "sale_id": "uuid-sale-b",
+            "auction_name": "BMW and MINI Used Car Selection",
+            "country": "BE",
+            "title": "BMW 116d other",
+        },
+    ]
+    assert upsert_parsed_lots(bca_db, items) == 2
+    undated_auction = bca_db.query(BcaAuction).filter(BcaAuction.sale_id == "uuid-sale-b").one()
+    assert format_auction_start(undated_auction.starts_at) == "16.12.2026 08:00 UTC"
+    assert format_auction_start(undated_auction.ends_at) == "16.12.2026 13:00 UTC"
+
+
 def test_upsert_parsed_lots_applies_sale_dates_on_every_item(bca_db):
     sale_id = "sale-1"
     items = [
