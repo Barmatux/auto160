@@ -10,6 +10,7 @@ from app.bca_admin import (
     AUCTION_PHASE_LIVE,
     AUCTION_PHASE_UPCOMING,
     _lot_row,
+    build_bca_catalog_search_url,
     _parse_sync_utc,
     auction_admin_view,
     auction_filters_active,
@@ -241,6 +242,47 @@ def _seed_auction_lots(session):
     )
     session.commit()
     return now
+
+
+def test_build_bca_catalog_search_url_prefers_registration():
+    url = build_bca_catalog_search_url(registration="2CRG236", vin="WBA7M710907L62987")
+    assert url == "https://ee.bca-europe.com/search?q=2CRG236"
+
+
+def test_build_bca_catalog_search_url_falls_back_to_vin():
+    url = build_bca_catalog_search_url(registration="", vin="WBA7M710907L62987")
+    assert url == "https://ee.bca-europe.com/search?q=WBA7M710907L62987"
+    assert build_bca_catalog_search_url(registration="", vin="short") == ""
+
+
+def test_lot_row_includes_bca_search_when_peep_missing():
+    from types import SimpleNamespace
+
+    lot = SimpleNamespace(
+        id=127,
+        headline="BMW",
+        registration_date="2022",
+        mileage_km=1000,
+        fuel_type="Diesel",
+        vehicle_location="BE",
+        image_url="",
+        photo_urls=[],
+        lot_url="",
+        lot_id="",
+        lot_detail={},
+        lot_number="",
+        derivative="",
+        power_kw=None,
+        power_ps=None,
+        registration="2CRG236",
+        vin="WBA7M710907L62987",
+        vehicle_id="79694275-aee9-f111-94fe-005056b591b3",
+        condition_report_url="",
+    )
+    auction = SimpleNamespace(country="BE", name="Sale", starts_at=None, ends_at=None, sale_id="x")
+    row = _lot_row(lot, auction)
+    assert row["lot_url"] == ""
+    assert row["bca_search_url"] == "https://ee.bca-europe.com/search?q=2CRG236"
 
 
 def test_build_public_lot_url_rejects_buyergateway_without_numeric_id():
