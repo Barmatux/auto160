@@ -255,6 +255,24 @@ def test_build_bca_catalog_search_url_falls_back_to_vin():
     assert build_bca_catalog_search_url(registration="", vin="short") == ""
 
 
+def test_build_bca_catalog_search_url_prefers_stock_number_over_vin_suffix():
+    """Lot 2724: RegistrationNumber 45521 is BCA stock, not a plate; searchable on BCA."""
+    url = build_bca_catalog_search_url(
+        registration="45521",
+        vin="WBA81GE0307V45521",
+    )
+    assert url == "https://ee.bca-europe.com/search?q=45521"
+
+
+def test_build_bca_catalog_search_url_sale_name_when_no_identifiers():
+    url = build_bca_catalog_search_url(
+        registration="",
+        vin="",
+        auction_name="BMW and MINI Used Car Selection",
+    )
+    assert "q=BMW" in url and "MINI%20Used%20Car%20Selection" in url
+
+
 def test_lot_row_includes_bca_search_when_peep_missing():
     from types import SimpleNamespace
 
@@ -279,10 +297,17 @@ def test_lot_row_includes_bca_search_when_peep_missing():
         vehicle_id="79694275-aee9-f111-94fe-005056b591b3",
         condition_report_url="",
     )
-    auction = SimpleNamespace(country="BE", name="Sale", starts_at=None, ends_at=None, sale_id="x")
+    auction = SimpleNamespace(
+        country="BE",
+        name="BMW and MINI Used Car Selection",
+        starts_at=None,
+        ends_at=None,
+        sale_id="x",
+    )
     row = _lot_row(lot, auction)
     assert row["lot_url"] == ""
     assert row["bca_search_url"] == "https://ee.bca-europe.com/search?q=2CRG236"
+    assert "MINI%20Used%20Car%20Selection" in row["bca_sale_search_url"]
 
 
 def test_build_public_lot_url_rejects_buyergateway_without_numeric_id():
