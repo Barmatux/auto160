@@ -289,15 +289,67 @@ def _catalog_lot_id_for_lot(lot) -> str:
 BCA_CATALOG_SEARCH_URL = "https://ee.bca-europe.com/search"
 
 
-def build_bca_catalog_search_url(*, registration: str = "", vin: str = "") -> str:
+def normalize_bca_search_registration(value: str) -> str:
+    return re.sub(r"[\s\-\.]", "", (value or "").strip().upper())
+
+
+def registration_looks_like_plate(value: str) -> bool:
+    """Alphanumeric plate (e.g. BE 2CRG236), not BCA stock badges like 45521."""
+    compact = normalize_bca_search_registration(value)
+    if len(compact) < 5:
+        return False
+    return any(c.isalpha() for c in compact) and any(c.isdigit() for c in compact)
+
+
+def registration_looks_like_bca_stock_number(value: str, *, vin: str = "") -> bool:
+    """BCA sometimes puts stock/badge numbers in RegistrationNumber (searchable via q=)."""
+    text = (value or "").strip()
+    if not text.isdigit() or not 4 <= len(text) <= 7:
+        return False
+    vin_value = (vin or "").upper()
+    if vin_value and text in vin_value:
+        return True
+    return len(text) <= 6
+
+
+def pick_bca_catalog_search_query(
+    *,
+    registration: str = "",
+    vin: str = "",
+    auction_name: str = "",
+) -> str:
+    reg_raw = (registration or "").strip()
+    vin_value = (vin or "").strip().upper()
+    if registration_looks_like_plate(reg_raw):
+        return normalize_bca_search_registration(reg_raw)
+    if registration_looks_like_bca_stock_number(reg_raw, vin=vin_value):
+        return reg_raw
+    if len(vin_value) == 17:
+        return vin_value
+    if len(vin_value) >= 11:
+        return vin_value
+    compact = normalize_bca_search_registration(reg_raw)
+    if compact:
+        return compact
+    name = (auction_name or "").strip()
+    return name
+
+
+def build_bca_catalog_search_url(
+    *,
+    registration: str = "",
+    vin: str = "",
+    auction_name: str = "",
+) -> str:
     """Public BCA catalogue search when PEEP lot URL is unavailable."""
-    reg = (registration or "").strip()
-    if reg:
-        return f"{BCA_CATALOG_SEARCH_URL}?q={quote(reg)}"
-    vin_value = (vin or "").strip()
-    if len(vin_value) >= 8:
-        return f"{BCA_CATALOG_SEARCH_URL}?q={quote(vin_value)}"
-    return ""
+    query = pick_bca_catalog_search_query(
+        registration=registration,
+        vin=vin,
+        auction_name=auction_name,
+    )
+    if not query:
+        return ""
+    return f"{BCA_CATALOG_SEARCH_URL}?q={quote(query)}"
 
 
 def resolved_public_lot_url(lot, auction) -> str:
@@ -549,11 +601,16 @@ def _lot_row(lot, auction) -> dict:
     download_url = _with_download(lot.condition_report_url or "")
     lot_url = resolved_public_lot_url(lot, auction)
     bca_search_url = ""
+    bca_sale_search_url = ""
     if not lot_url:
         bca_search_url = build_bca_catalog_search_url(
             registration=lot.registration or "",
             vin=lot.vin or "",
+            auction_name=auction.name or "",
         )
+        sale_name = (auction.name or "").strip()
+        if sale_name:
+            bca_sale_search_url = f"{BCA_CATALOG_SEARCH_URL}?q={quote(sale_name)}"
     return {
         "id": lot.id,
         "headline": lot.headline or "—",
@@ -570,6 +627,7 @@ def _lot_row(lot, auction) -> dict:
         "photos": [url for url in (lot.photo_urls or []) if url] or ([lot.image_url] if lot.image_url else []),
         "lot_url": lot_url,
         "bca_search_url": bca_search_url,
+        "bca_sale_search_url": bca_sale_search_url,
         "download_url": download_url,
         "vin": lot.vin or "",
     }

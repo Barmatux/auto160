@@ -111,6 +111,9 @@
             {% elif row.bca_search_url %}
               <a class="btn-link auction-action" href="{{ row.bca_search_url }}" target="_blank" rel="noopener">Найти на BCA</a>
             {% endif %}
+            {% if row.bca_sale_search_url and row.bca_sale_search_url != row.bca_search_url %}
+              <a class="btn-link auction-action" href="{{ row.bca_sale_search_url }}" target="_blank" rel="noopener">Аукцион на BCA</a>
+            {% endif %}
             {% if row.download_url %}
               <a class="btn-link auction-action" href="{{ row.download_url }}">Скачать документ</a>
             {% endif %}

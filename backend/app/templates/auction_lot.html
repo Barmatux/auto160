@@ -35,6 +35,9 @@
       {% elif auction_lot.bca_search_url %}
         <a class="btn-link auction-action" href="{{ auction_lot.bca_search_url }}" target="_blank" rel="noopener">Найти на BCA</a>
       {% endif %}
+      {% if auction_lot.bca_sale_search_url and auction_lot.bca_sale_search_url != auction_lot.bca_search_url %}
+        <a class="btn-link auction-action" href="{{ auction_lot.bca_sale_search_url }}" target="_blank" rel="noopener">Аукцион на BCA</a>
+      {% endif %}
       {% if auction_lot.download_url %}
         <a class="btn-link auction-action" href="{{ auction_lot.download_url }}">Скачать документ</a>
       {% endif %}
