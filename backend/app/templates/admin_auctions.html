@@ -108,6 +108,8 @@
             <a class="btn-link auction-action" href="/auctions/{{ row.id }}">Подробнее</a>
             {% if row.lot_url %}
               <a class="btn-link auction-action" href="{{ row.lot_url }}" target="_blank" rel="noopener">Оригинал на BCA</a>
+            {% elif row.bca_search_url %}
+              <a class="btn-link auction-action" href="{{ row.bca_search_url }}" target="_blank" rel="noopener">Найти на BCA</a>
             {% endif %}
             {% if row.download_url %}
               <a class="btn-link auction-action" href="{{ row.download_url }}">Скачать документ</a>
