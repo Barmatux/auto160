@@ -224,6 +224,16 @@ def _numeric_catalog_lot_id(*, vehicle_id: str, lot_id: str, view_lot_url: str) 
     return ""
 
 
+def _sale_id_for_peep_bq(sale_id: str, vehicle_id: str) -> str:
+    sid = (sale_id or "").strip()
+    vid = (vehicle_id or "").strip()
+    if not sid or sid.lower() == vid.lower():
+        return ""
+    if len(sid) < 32 or "-" not in sid:
+        return ""
+    return sid
+
+
 def build_public_lot_url(
     *,
     vehicle_id: str,
@@ -239,7 +249,7 @@ def build_public_lot_url(
         return direct
     numeric_id = _numeric_catalog_lot_id(vehicle_id=vid, lot_id=lot_id, view_lot_url=stored_url)
     if not numeric_id or not vid:
-        return (stored_url or "").strip()
+        return ""
     pairs: list[tuple[str, str]] = [
         ("id", numeric_id),
         ("ItemId", vid),
@@ -251,8 +261,8 @@ def build_public_lot_url(
         ("extraFiltersActive", "true"),
         ("saleHeader", "true"),
     ]
-    sid = (sale_id or "").strip()
-    if len(sid) >= 32 and "-" in sid:
+    sid = _sale_id_for_peep_bq(sale_id, vid)
+    if sid:
         pairs.insert(3, ("bq", f"saleid_exact:{sid}"))
     reg = (registration or "").strip()
     if reg:
@@ -571,6 +581,26 @@ def _store_inspection_document(db, lot, auction, inspection: str) -> None:
     document.detail = ""
 
 
+def _backfill_lot_urls_after_upsert(db) -> int:
+    """Rebuild PEEP links from vehicle_id + catalog_lot_id after each sync batch."""
+    from app.models import BcaAuction, BcaLot
+
+    updated = 0
+    for lot in db.query(BcaLot).all():
+        auction = db.query(BcaAuction).filter(BcaAuction.id == lot.auction_id).one_or_none()
+        if auction is None:
+            continue
+        resolved = resolved_public_lot_url(lot, auction)
+        if resolved:
+            if resolved != (lot.lot_url or ""):
+                lot.lot_url = resolved[:500]
+                updated += 1
+        elif lot.lot_url:
+            lot.lot_url = ""
+            updated += 1
+    return updated
+
+
 def _backfill_auction_times_from_siblings(db) -> int:
     """Copy known sale windows onto same-name auctions that only differ by sale_id."""
     from app.models import BcaAuction
@@ -680,7 +710,8 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
                 registration=str(item.get("registration") or ""),
                 stored_url=raw_lot_url,
             )
-        lot.lot_url = canonical_peep_lot_url(raw_lot_url) if raw_lot_url else ""
+        peep_url = canonical_peep_lot_url(raw_lot_url)
+        lot.lot_url = peep_url if public_lot_url_ok(peep_url) else ""
         if incoming_lot_id:
             lot.lot_id = incoming_lot_id[:32]
         lot.vin = str(item.get("vin") or "")[:32]
@@ -710,6 +741,7 @@ def upsert_parsed_lots(db, items: list[dict]) -> int:
         saved += 1
     db.flush()
     _backfill_auction_times_from_siblings(db)
+    _backfill_lot_urls_after_upsert(db)
     for auction in auctions.values():
         auction.lot_count = db.query(BcaLot).filter(BcaLot.auction_id == auction.id).count()
     return saved
