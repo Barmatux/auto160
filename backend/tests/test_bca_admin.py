@@ -243,6 +243,35 @@ def _seed_auction_lots(session):
     return now
 
 
+def test_build_public_lot_url_rejects_buyergateway_without_numeric_id():
+    url = build_public_lot_url(
+        vehicle_id="df1968b4-77f9-f111-9509-005056b54cb8",
+        stored_url=(
+            "https://ee.bca-europe.com/Lot?id=df1968b4-77f9-f111-9509-005056b54cb8"
+            "&SourceSystem=BuyerGateway"
+        ),
+    )
+    assert url == ""
+
+
+def test_upsert_parsed_lots_backfills_lot_url_from_catalog_lot_id(bca_db):
+    items = [
+        {
+            "vehicle_id": "v1",
+            "sale_id": "c3501219-972a-4785-9775-3fea7d41e8fb",
+            "auction_name": "Sale",
+            "country": "BE",
+            "title": "Car",
+            "registration": "1-ABC-123",
+            "lot_id": "24186444",
+        }
+    ]
+    upsert_parsed_lots(bca_db, items)
+    lot = bca_db.query(BcaLot).filter(BcaLot.vehicle_id == "v1").one()
+    assert "id=24186444" in lot.lot_url
+    assert public_lot_url_ok(lot.lot_url)
+
+
 def test_upsert_parsed_lots_backfills_auction_dates_from_sibling_sale_id(bca_db):
     """Same auction name split across sale_ids gets dates from the sibling row."""
     items = [
