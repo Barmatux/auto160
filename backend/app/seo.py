@@ -31,6 +31,7 @@ INDEXABLE_CITIES = frozenset({"Минск", "Гродно", "Брест", "Го�
 
 NOINDEX_PREFIXES = (
     "/admin",
+    "/auctions",
     "/login",
     "/register",
     "/logout",
@@ -836,6 +837,7 @@ SITEMAP_MAX_URLS = 40_000
 
 _ROBOTS_DISALLOW = (
     "/admin/",
+    "/auctions",
     "/73948126",
     "/73948126/",
     "/api/",

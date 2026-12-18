@@ -153,8 +153,17 @@ def test_listings_feed_indexes_minsk_only():
     assert "Минск" in INDEXABLE_CITIES
 
 
+def test_auctions_paths_are_noindex():
+    for path in ("/auctions", "/auctions/123"):
+        ctx = build_seo_context(_request(path))
+        assert ctx["seo_noindex"] is True
+    home = build_seo_context(_request("/"))
+    assert home["seo_noindex"] is False
+
+
 def test_robots_txt_disallows_compare_and_points_sitemap():
     text = build_robots_txt("https://auto160.ru")
+    assert "Disallow: /auctions" in text
     assert "Disallow: /catalog/compare" in text
     assert "Disallow: /design-preview" in text
     assert "Sitemap: https://auto160.ru/sitemap.xml" in text
